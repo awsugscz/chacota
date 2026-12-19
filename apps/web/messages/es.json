@@ -18,10 +18,8 @@
     "joinButton": "Unirse",
     "soon": "Muy pronto: los juegos en vivo llegan en el próximo hito.",
     "forLeads": "¿Organizás un user group?",
-    "forLeadsBody": "Creá tu organización, armá tiluchis (quizzes) e invitá a tu equipo.",
-    "games": "Juegos",
-    "tiluchi": "Tiluchi",
-    "tiluchiBody": "Preguntas y respuestas en vivo, con podio. Importá tus quizzes de Kahoot."
+    "forLeadsBody": "Creá tu organización, armá tus juegos e invitá a tu equipo.",
+    "games": "Juegos"
   },
   "nav": {
     "dashboard": "Mis organizaciones",
