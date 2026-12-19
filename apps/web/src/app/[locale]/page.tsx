@@ -1,5 +1,7 @@
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import { AnswerIcon, ANSWER_STYLES, TiluchiIcon } from '@chacota/tiluchi/web';
+import { AnswerIcon, ANSWER_STYLES } from '@chacota/tiluchi/web';
+import { activityWebs } from '@/activities/registry.client';
+import { manifests } from '@/activities/registry.server';
 import { LocaleSwitcher } from '@/components/locale-switcher';
 import { Logo } from '@/components/logo';
 import { buttonClass, Card } from '@/components/ui';
@@ -9,6 +11,8 @@ export default async function Landing({ params }: { params: Promise<{ locale: st
   const { locale } = await params;
   setRequestLocale(locale);
   const t = await getTranslations();
+  // Every activity this deployment offers, with its own icon and card texts (as in the org hub).
+  const activities = manifests.filter((m) => activityWebs[m.id]);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-16 px-4 py-8 sm:px-8">
@@ -59,16 +63,21 @@ export default async function Landing({ params }: { params: Promise<{ locale: st
         </section>
       </main>
 
-      <section className="grid gap-4 pb-8 md:grid-cols-2">
-        <Card>
-          <div className="flex items-center gap-4">
-            <TiluchiIcon size={72} />
-            <div>
-              <h2 className="font-display text-2xl font-bold">{t('landing.tiluchi')}</h2>
-              <p className="mt-1 text-niebla">{t('landing.tiluchiBody')}</p>
-            </div>
-          </div>
-        </Card>
+      <section className="grid gap-4 pb-8 md:grid-cols-2 lg:grid-cols-3">
+        {activities.map((m) => {
+          const Icon = activityWebs[m.id]!.Icon;
+          return (
+            <Card key={m.id}>
+              <div className="flex items-center gap-4">
+                <Icon size={72} />
+                <div>
+                  <h2 className="font-display text-2xl font-bold">{t(`${m.id}.card.name`)}</h2>
+                  <p className="mt-1 text-niebla">{t(`${m.id}.card.description`)}</p>
+                </div>
+              </div>
+            </Card>
+          );
+        })}
         <Card>
           <h2 className="font-display text-2xl font-bold">{t('landing.forLeads')}</h2>
           <p className="mt-2 text-niebla">{t('landing.forLeadsBody')}</p>

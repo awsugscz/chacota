@@ -18,10 +18,8 @@
     "joinButton": "Join",
     "soon": "Coming soon: live games arrive in the next milestone.",
     "forLeads": "Running a user group?",
-    "forLeadsBody": "Create your organization, build tiluchis (quizzes) and invite your team.",
-    "games": "Games",
-    "tiluchi": "Tiluchi",
-    "tiluchiBody": "Live questions and answers with a podium. Import your Kahoot quizzes."
+    "forLeadsBody": "Create your organization, set up your games and invite your team.",
+    "games": "Games"
   },
   "nav": {
     "dashboard": "My organizations",
