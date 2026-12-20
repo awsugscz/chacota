@@ -22,8 +22,8 @@ function useAnnouncement(view: PhoneView, round: Round | null, now: number, idle
   if (view.kind === 'won') return t('won.announce', { round: view.round });
   if (view.kind === 'idle' || !round) return idle;
   const step = stepAt(round, now);
-  if (step.kind === 'out') return t('announce.out', { name: round.out[step.index]!.name });
-  if (step.kind === 'winner') return t('announce.winner', { name: round.winner.name });
+  if (step.kind === 'out' || step.kind === 'splash') return t('announce.out', { name: round.out[step.index]!.name });
+  if (step.kind === 'winner') return t('announce.winner', { name: round.winner!.name });
   return t('round', { round: round.n });
 }
 
@@ -42,7 +42,7 @@ export function RifaPlay({ playerId, snapshot, clock, subscribe, setScore }: Pla
     () =>
       subscribe((event) => {
         const e = event as RifaEvent;
-        if ((e.type !== 'rifa.round' && e.type !== 'rifa.bag') || seen.current.has(e)) return;
+        if ((e.type !== 'rifa.step' && e.type !== 'rifa.bag') || seen.current.has(e)) return;
         seen.current.add(e);
         dispatch({ playerId, event: e });
       }),
@@ -70,7 +70,7 @@ export function RifaPlay({ playerId, snapshot, clock, subscribe, setScore }: Pla
   const mine = round?.out.find((o) => o.entryId === playerId);
   if (view.kind === 'flood' && round && mine) {
     body = <Flood key={round.n} name={mine.name} onOverboard={view.onOverboard} since={revealOf(mine)} clock={clock} />;
-  } else if (view.kind === 'won' && round) {
+  } else if (view.kind === 'won' && round?.winner) {
     body = <WinnerPhone key={round.n} name={round.winner.name} since={round.winner.startsAt} clock={clock} />;
   } else if (view.kind === 'scene' && round) {
     body = (

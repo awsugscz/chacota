@@ -20,7 +20,7 @@
   },
   "host": {
     "bag": "The bag",
-    "advance": { "open": "Open the raffle", "draw": "Draw a round", "drawing": "Drawing…" },
+    "advance": { "open": "Open the raffle", "draw": "Draw a round", "outPlaying": "Overboard {n} of {total}…", "next": "Next · overboard {n} of {total}", "champion": "Reveal the champion! 👑", "winnerPlaying": "Revealing the champion…" },
     "subtitle": "Round {round} · {count} in the bag",
     "subtitleStart": "{count} in the bag",
     "lobbySummary": {
@@ -28,6 +28,7 @@
       "list": "{count, plural, one {# name} other {# names}} · {overboard} overboard per round"
     },
     "ready": "Who will it be?",
+    "overboardStrip": "Overboard this round",
     "caption": { "waiting": "Round {round}", "out": "Overboard · {n} of {total}", "winner": "Round {round} · winner" },
     "announce": { "out": "{name} goes overboard.", "winner": "{name} wins!" },
     "winners": "Winners",

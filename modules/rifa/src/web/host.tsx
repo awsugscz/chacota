@@ -4,10 +4,12 @@ import type { HostScreenProps } from '@chacota/live/web';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { BagEntry, BagReply, HostSnapshot, OnOverboard, RifaEvent, Round } from '../model';
-import { stepAt } from '../timeline';
+import { isPlaying, poolOf } from '../bag';
+import { revealedOut, roundOver, stepAt } from '../timeline';
 import { BagChips } from './bag-chips';
 import { Controls } from './controls';
 import { advanceState, applyBagReply, applyHostEvent, visibleEntries, visibleWinners, type HostData } from './host-state';
+import { OverboardStrip } from './overboard-strip';
 import { ScenePlayer } from './scene-player';
 import { Duende, DuendeDefs } from './scenes/duende';
 import { Stage, Stars, useSvgIds } from './scenes/stage';
@@ -73,19 +75,20 @@ function useCaption(round: Round | null, now: number): { caption: string | null;
   if (!round) return { caption: null, announce: '' };
   const step = stepAt(round, now);
   if (step.kind === 'waiting') return { caption: t('caption.waiting', { round: round.n }), announce: '' };
-  if (step.kind === 'out') {
+  // The chapuzón that follows a scene keeps its caption and says nothing new.
+  if (step.kind === 'out' || step.kind === 'splash') {
     return {
-      caption: t('caption.out', { n: step.index + 1, total: round.out.length }),
+      caption: t('caption.out', { n: step.index + 1, total: round.k }),
       announce: t('announce.out', { name: round.out[step.index]!.name }),
     };
   }
-  return { caption: t('caption.winner', { round: round.n }), announce: t('announce.winner', { name: round.winner.name }) };
+  return { caption: t('caption.winner', { round: round.n }), announce: t('announce.winner', { name: round.winner!.name }) };
 }
 
 /**
  * The big screen ("la bolsa a la vista"): the stage with the winners beside it, everyone in the rifa
- * as chips below, and the bag controls. Each round plays from its `rifa.round` event, so every open
- * presenter screen shows the same one; nothing of its result shows before its step does.
+ * as chips below, and the bag controls. Each step of a round plays from its `rifa.step` event, so
+ * every open presenter screen shows the same one; nothing of its result shows before its step does.
  */
 export function RifaHost({ snapshot, clock, playerCount, subscribe, hostAction, setAdvanceLabel, setAdvanceDisabled, setSubtitle }: HostScreenProps) {
   const s0 = snapshot as unknown as Partial<HostSnapshot>;
@@ -126,12 +129,12 @@ export function RifaHost({ snapshot, clock, playerCount, subscribe, hostAction, 
     () =>
       subscribe((event) => {
         const e = event as RifaEvent;
-        if ((e.type !== 'rifa.round' && e.type !== 'rifa.bag') || seen.current.has(e)) return;
+        if ((e.type !== 'rifa.step' && e.type !== 'rifa.bag') || seen.current.has(e)) return;
         seen.current.add(e);
         log.current.push(e);
         setData((d) => applyHostEvent(d, e));
         // Another presenter screen may have changed it: a new round says what the server had.
-        if (e.type === 'rifa.round' && e.round.n > latestRound.current) {
+        if (e.type === 'rifa.step' && e.round.n > latestRound.current) {
           latestRound.current = e.round.n;
           if (saving.current === 0) setOnOverboard(e.round.onOverboard);
         }
@@ -248,7 +251,7 @@ export function RifaHost({ snapshot, clock, playerCount, subscribe, hostAction, 
 
   // Until then time stands before the round: nothing of it is revealed, on the server or while hydrating.
   const now = ready ? clock.now() : Number.NEGATIVE_INFINITY;
-  const playing = data.round !== null && now < data.round.endsAt;
+  const playing = isPlaying(data, now);
   // QR players come in no useful order: alphabetical, so the presenter can find a name. Sorted only
   // when the bag changes, not on each render (with 1000 players, every join renders again).
   const ordered = useMemo(() => (mode === 'qr' ? byName(data.entries) : data.entries), [mode, data.entries]);
@@ -256,7 +259,10 @@ export function RifaHost({ snapshot, clock, playerCount, subscribe, hostAction, 
   const shown = visibleEntries(ordered, data.round, now);
   const inBag = shown.filter((e) => e.status === 'bag').length;
   const winners = visibleWinners(data.winners, data.round, now);
-  const advance = advanceState({ opened, round: data.round, inBag }, now);
+  // Who the next step may draw: the bag, minus who already went overboard in the round in progress.
+  const current = data.round && !roundOver(data.round, now) ? data.round : null;
+  const pool = poolOf(data.entries, current).length;
+  const advance = advanceState({ opened, round: data.round, inBag, pool }, now);
   // After a reset the stage waits for the next round instead of showing the last winner.
   const stageRound = data.round && (playing || data.winners[data.winners.length - 1]?.kind !== 'reset') ? data.round : null;
   const { caption, announce } = useCaption(stageRound, now);
@@ -264,7 +270,7 @@ export function RifaHost({ snapshot, clock, playerCount, subscribe, hostAction, 
   // Re-render when the next step starts or is revealed, and when the round ends; not before mount.
   useRoundTicker(data.round, clock, ready);
 
-  const label = t(`advance.${advance.label}`);
+  const label = t(`advance.${advance.label}`, { n: advance.n ?? 0, total: advance.total ?? 0 });
   useEffect(() => setAdvanceLabel(label), [label, setAdvanceLabel]);
   useEffect(() => setAdvanceDisabled(advance.disabled), [advance.disabled, setAdvanceDisabled]);
   useEffect(() => () => setAdvanceDisabled(false), [setAdvanceDisabled]);
@@ -293,6 +299,7 @@ export function RifaHost({ snapshot, clock, playerCount, subscribe, hostAction, 
           <div className="w-full max-w-[min(100%,calc(46dvh*4/3))]">
             {stageRound ? <ScenePlayer round={stageRound} clock={clock} /> : <ReadyStage />}
           </div>
+          <OverboardStrip steps={revealedOut(stageRound, now)} />
           <p aria-live="polite" className="sr-only">
             {announce}
           </p>

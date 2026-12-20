@@ -20,7 +20,7 @@
   },
   "host": {
     "bag": "La bolsa",
-    "advance": { "open": "Abrir la rifa", "draw": "Sortear ronda", "drawing": "Sorteando…" },
+    "advance": { "open": "Abrir la rifa", "draw": "Sortear ronda", "outPlaying": "Al agua {n} de {total}…", "next": "Siguiente · al agua {n} de {total}", "champion": "¡Ver al campeón! 👑", "winnerPlaying": "Revelando al campeón…" },
     "subtitle": "Ronda {round} · {count} en la bolsa",
     "subtitleStart": "{count} en la bolsa",
     "lobbySummary": {
@@ -28,6 +28,7 @@
       "list": "{count, plural, one {# nombre} other {# nombres}} · {overboard} al agua por ronda"
     },
     "ready": "¿Quién será?",
+    "overboardStrip": "Al agua en esta ronda",
     "caption": { "waiting": "Ronda {round}", "out": "Al agua · {n} de {total}", "winner": "Ronda {round} · ganador" },
     "announce": { "out": "{name} se va al agua.", "winner": "¡Ganó {name}!" },
     "winners": "Ganadores",
