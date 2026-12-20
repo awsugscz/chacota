@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawRound } from '../src/bag';
-import { SCENE_MS, type BagEntry, type RifaEvent, type RifaState, type Round, type WinnersItem } from '../src/model';
+import type { BagEntry, OnOverboard, OutStep, RifaEvent, Round, WinnerStep, WinnersItem } from '../src/model';
 import {
   advanceState,
   applyBagEvent,
@@ -13,31 +12,38 @@ import {
   type HostData,
 } from '../src/web/host-state';
 
-const seq = (...xs: number[]) => { let i = 0; return (max: number) => xs[i++ % xs.length]! % max; };
 const names = ['Ana', 'Beto', 'Cata', 'Dani', 'Eli', 'Fer'];
 const bag = (): BagEntry[] => names.map((name, i) => ({ id: `L${i}`, name, status: 'bag' }));
-const state = (onOverboard: 'discard' | 'return'): RifaState => ({
-  mode: 'list', overboard: 2, onOverboard, opened: true, discarded: [], won: [], winners: [], rounds: 0, round: null,
-});
-// Picks L1 and L3 out (globazo, micro72), then L0 wins: steps at 2.5 s, 9.5 s and 18.5 s, the end at 24.5 s.
-const draw = (onOverboard: 'discard' | 'return', rounds = 0): Round =>
-  drawRound(bag(), { ...state(onOverboard), rounds }, 1_000, seq(1, 2, 1, 1, 3))!;
 const statusOf = (entries: BagEntry[]) => Object.fromEntries(entries.map((e) => [e.id, e.status]));
+// Beto (L1) and Dani (L3) go overboard, then Ana (L0) wins.
+const a: OutStep = { entryId: 'L1', name: 'Beto', scene: 'globazo', startsAt: 2_500 }; // revealed at 9 500
+const b: OutStep = { entryId: 'L3', name: 'Dani', scene: 'micro72', startsAt: 20_000 }; // revealed at 29 000
+const w: WinnerStep = { entryId: 'L0', name: 'Ana', startsAt: 40_000 }; // ends at 46 000
+const full: Round = { n: 1, k: 2, onOverboard: 'return', out: [a, b], winner: w };
+const holding: Round = { ...full, out: [a], winner: null };
+const two: Round = { ...full, winner: null };
+const as = (r: Round, onOverboard: OnOverboard): Round => ({ ...r, onOverboard });
+const step = (round: Round): RifaEvent => ({ type: 'rifa.step', round });
+const empty: HostData = { entries: bag(), winners: [], rounds: 0, round: null };
 
 describe('advanceState', () => {
-  const r = draw('return');
-  it('opens a rifa that is not open yet', () => {
-    expect(advanceState({ opened: false, round: null, inBag: 4 }, 0)).toEqual({ label: 'open', disabled: false });
+  it('advanceState walks open, draw, the overboard steps, the champion and back', () => {
+    expect(advanceState({ opened: false, round: null, inBag: 6, pool: 6 }, 0)).toEqual({ label: 'open', disabled: false });
+    expect(advanceState({ opened: true, round: null, inBag: 6, pool: 6 }, 0)).toEqual({ label: 'draw', disabled: false });
+    expect(advanceState({ opened: true, round: null, inBag: 0, pool: 0 }, 0)).toEqual({ label: 'draw', disabled: true });
+    expect(advanceState({ opened: true, round: holding, inBag: 6, pool: 5 }, 1_000)).toEqual({ label: 'outPlaying', disabled: true, n: 1, total: 2 });
+    expect(advanceState({ opened: true, round: holding, inBag: 6, pool: 5 }, 9_499)).toEqual({ label: 'outPlaying', disabled: true, n: 1, total: 2 });
+    expect(advanceState({ opened: true, round: two, inBag: 6, pool: 4 }, 19_000)).toEqual({ label: 'outPlaying', disabled: true, n: 2, total: 2 });
+    expect(advanceState({ opened: true, round: full, inBag: 6, pool: 4 }, 39_000)).toEqual({ label: 'winnerPlaying', disabled: true });
+    expect(advanceState({ opened: true, round: full, inBag: 6, pool: 4 }, 45_999)).toEqual({ label: 'winnerPlaying', disabled: true });
+    expect(advanceState({ opened: true, round: full, inBag: 5, pool: 5 }, 46_000)).toEqual({ label: 'draw', disabled: false });
   });
-  it('is busy while a round plays', () => {
-    expect(advanceState({ opened: true, round: r, inBag: 4 }, r.endsAt - 1)).toEqual({ label: 'drawing', disabled: true });
-  });
-  it('cannot draw from an empty bag', () => {
-    expect(advanceState({ opened: true, round: r, inBag: 0 }, r.endsAt)).toEqual({ label: 'draw', disabled: true });
-  });
-  it('draws otherwise', () => {
-    expect(advanceState({ opened: true, round: null, inBag: 4 }, 0)).toEqual({ label: 'draw', disabled: false });
-    expect(advanceState({ opened: true, round: r, inBag: 4 }, r.endsAt)).toEqual({ label: 'draw', disabled: false });
+
+  it('advanceState offers the next step once the scene ended', () => {
+    expect(advanceState({ opened: true, round: holding, inBag: 6, pool: 2 }, 9_500)).toEqual({ label: 'next', disabled: false, n: 2, total: 2 });
+    expect(advanceState({ opened: true, round: holding, inBag: 6, pool: 1 }, 9_500)).toEqual({ label: 'champion', disabled: false });
+    expect(advanceState({ opened: true, round: { ...holding, k: 1 }, inBag: 6, pool: 5 }, 69_500)).toEqual({ label: 'champion', disabled: false });
+    expect(advanceState({ opened: true, round: two, inBag: 6, pool: 4 }, 29_000)).toEqual({ label: 'champion', disabled: false });
   });
 });
 
@@ -55,28 +61,40 @@ describe('applyBagEvent', () => {
 });
 
 describe('applyHostEvent', () => {
-  const empty: HostData = { entries: bag(), winners: [], rounds: 0, round: null };
-
-  it('a round marks its winner and, when discarding, its out ones', () => {
-    const r = draw('discard');
-    const d = applyHostEvent(empty, { type: 'rifa.round', round: r });
-    expect(statusOf(d.entries)).toMatchObject({ L0: 'won', L1: 'out', L3: 'out', L2: 'bag' });
-    expect(d.winners).toEqual([{ kind: 'win', round: 1, entryId: 'L0', name: 'Ana' }]);
-    expect(d.rounds).toBe(1);
-    expect(d.round).toBe(r);
-    const kept = applyHostEvent(empty, { type: 'rifa.round', round: draw('return') });
+  it('a step marks what the server marked at its pick', () => {
+    const d1 = applyHostEvent(empty, step(as(holding, 'discard')));
+    expect(statusOf(d1.entries)).toMatchObject({ L0: 'bag', L1: 'out', L3: 'bag' });
+    expect(d1.winners).toEqual([]);
+    expect(d1.rounds).toBe(1);
+    const d2 = applyHostEvent(applyHostEvent(d1, step(as(two, 'discard'))), step(as(full, 'discard')));
+    expect(statusOf(d2.entries)).toMatchObject({ L0: 'won', L1: 'out', L3: 'out', L2: 'bag' });
+    expect(d2.winners).toEqual([{ kind: 'win', round: 1, entryId: 'L0', name: 'Ana' }]);
+    expect(d2.round).toEqual(as(full, 'discard'));
+    const kept = applyHostEvent(applyHostEvent(empty, step(holding)), step(full));
     expect(statusOf(kept.entries)).toMatchObject({ L0: 'won', L1: 'bag', L3: 'bag' });
   });
 
-  it('a round the snapshot already has is not applied twice', () => {
-    const r = draw('return');
-    const once = applyHostEvent(empty, { type: 'rifa.round', round: r });
-    const restored = { ...once, entries: applyBagEvent(once.entries, { type: 'rifa.bag', changes: { L1: 'out' } }) };
-    expect(applyHostEvent(restored, { type: 'rifa.round', round: r })).toEqual(restored);
+  it('a step the screen already has is not applied twice', () => {
+    const d = applyHostEvent(applyHostEvent(empty, step(holding)), step(full));
+    expect(applyHostEvent(d, step(full))).toBe(d);
+    expect(applyHostEvent(d, step(holding))).toBe(d);
+  });
+
+  it('a screen that missed a step marks it too', () => {
+    const d = applyHostEvent(empty, step(as(full, 'discard')));
+    expect(statusOf(d.entries)).toMatchObject({ L0: 'won', L1: 'out', L3: 'out' });
+    expect(d.winners).toHaveLength(1);
+  });
+
+  it('a hand restore after a step is not undone by the next step', () => {
+    const d1 = applyHostEvent(empty, step(as(holding, 'discard')));
+    const restored = applyHostEvent(d1, { type: 'rifa.bag', changes: { L1: 'bag' } });
+    const d2 = applyHostEvent(restored, step(as(two, 'discard')));
+    expect(statusOf(d2.entries)).toMatchObject({ L1: 'bag', L3: 'out' });
   });
 
   it('a reset leaves a mark in the winners, once', () => {
-    const played = applyHostEvent(empty, { type: 'rifa.round', round: draw('return') });
+    const played = applyHostEvent(empty, step(full));
     const reset = applyHostEvent(played, { type: 'rifa.bag', reset: true });
     expect(reset.winners.at(-1)).toEqual({ kind: 'reset' });
     expect(reset.entries.every((e) => e.status === 'bag')).toBe(true);
@@ -86,97 +104,71 @@ describe('applyHostEvent', () => {
 });
 
 describe('applyEntriesEvent', () => {
+  it('applyEntriesEvent marks only the newest step of the event', () => {
+    const restored = applyBagEvent(applyEntriesEvent(bag(), step(as(holding, 'discard'))), { type: 'rifa.bag', changes: { L1: 'bag' } });
+    const after = applyEntriesEvent(restored, step(as(two, 'discard')));
+    expect(statusOf(after)).toMatchObject({ L1: 'bag', L3: 'out', L0: 'bag' });
+    expect(statusOf(applyEntriesEvent(after, step(as(full, 'discard'))))).toMatchObject({ L1: 'bag', L3: 'out', L0: 'won' });
+  });
+
   it('replays what arrived while the bag was being fetched', () => {
-    const r = draw('discard');
-    const events: RifaEvent[] = [{ type: 'rifa.round', round: r }, { type: 'rifa.bag', changes: { L1: 'bag' } }];
-    // The fetch read the bag before the round, or after both events: the replay ends the same.
+    const events: RifaEvent[] = [step(as(holding, 'discard')), { type: 'rifa.bag', changes: { L1: 'bag' } }];
+    // The fetch read the bag before the step, or after both events: the replay ends the same.
     const before = events.reduce(applyEntriesEvent, bag());
     const after = events.reduce(applyEntriesEvent, applyBagEvent(applyEntriesEvent(bag(), events[0]!), { type: 'rifa.bag', changes: { L1: 'bag' } }));
     expect(statusOf(before)).toEqual(statusOf(after));
-    expect(statusOf(before)).toMatchObject({ L0: 'won', L1: 'bag', L3: 'out' });
+    expect(statusOf(before).L1).toBe('bag');
   });
 });
 
 describe('applyBagReply', () => {
-  const empty: HostData = { entries: bag(), winners: [], rounds: 0, round: null };
+  it('a bag reply further along is taken as it is; one behind keeps the screen and replays what it missed', () => {
+    const d = applyHostEvent(empty, step(as(holding, 'discard')));
+    // The server already drew the winner; its event is still on the way.
+    const server = applyHostEvent(d, step(as(full, 'discard')));
+    const ahead = applyBagReply(d, { entries: server.entries, rounds: 1, round: as(full, 'discard'), winners: server.winners }, []);
+    expect(ahead).toEqual(server);
+    expect(applyHostEvent(ahead, step(as(full, 'discard')))).toBe(ahead);
 
-  it('a reply that has a round before its event hides it, and the late event changes nothing', () => {
-    const r = draw('discard');
-    // What the server has once it drew: the reply reads it before the rifa.round event arrives.
-    const server = applyHostEvent(empty, { type: 'rifa.round', round: r });
-    const replied = applyBagReply(empty, { entries: server.entries, rounds: 1, round: r, winners: server.winners }, []);
-    expect(replied).toEqual(server);
-    expect(statusOf(visibleEntries(replied.entries, replied.round, 1_000))).toMatchObject({ L0: 'bag', L1: 'bag', L3: 'bag' });
-    expect(visibleWinners(replied.winners, replied.round, 1_000)).toEqual([]);
-    expect(applyHostEvent(replied, { type: 'rifa.round', round: r })).toBe(replied);
-  });
-
-  it('a reply read before a round that arrived meanwhile keeps the round and replays it over the bag', () => {
-    const r = draw('discard');
-    const d = applyHostEvent(empty, { type: 'rifa.round', round: r });
+    // A reply read before the first step, which arrived meanwhile.
     const joined: BagEntry[] = [...bag(), { id: 'L6', name: 'Gabo', status: 'bag' }];
-    const replied = applyBagReply(d, { entries: joined, rounds: 0, round: null, winners: [] }, [{ type: 'rifa.round', round: r }]);
-    expect(replied.round).toBe(r);
-    expect(replied.rounds).toBe(1);
-    expect(replied.winners).toBe(d.winners);
-    expect(statusOf(replied.entries)).toMatchObject({ L0: 'won', L1: 'out', L3: 'out', L6: 'bag' });
-  });
-
-  it('a reply with a newer round is newer than the events that arrived meanwhile: they are not replayed over it', () => {
-    const r1 = draw('return');
-    const d = applyHostEvent(empty, { type: 'rifa.round', round: r1 });
-    const reset: RifaEvent = { type: 'rifa.bag', reset: true };
-    // On the server: the reset, then round 2. The reply reads both; the reset event arrived during the fetch.
-    const afterReset = applyHostEvent(d, reset);
-    const r2 = draw('discard', 1);
-    const server = applyHostEvent(afterReset, { type: 'rifa.round', round: r2 });
-    expect(statusOf(server.entries)[r2.winner.entryId]).toBe('won');
-    const replied = applyBagReply(afterReset, { entries: server.entries, rounds: 2, round: r2, winners: server.winners }, [reset]);
-    expect(statusOf(replied.entries)[r2.winner.entryId]).toBe('won');
-    expect(replied).toEqual(server);
-    // The round's own event comes late: already applied.
-    expect(applyHostEvent(replied, { type: 'rifa.round', round: r2 })).toBe(replied);
+    const behind = applyBagReply(d, { entries: joined, rounds: 0, round: null, winners: [] }, [step(as(holding, 'discard'))]);
+    expect(behind.round).toBe(d.round);
+    expect(behind.winners).toBe(d.winners);
+    expect(statusOf(behind.entries)).toMatchObject({ L1: 'out', L6: 'bag' });
   });
 });
 
 describe('visibleEntries (no spoilers)', () => {
-  const r = draw('discard');
-  const after = applyHostEvent({ entries: bag(), winners: [], rounds: 0, round: null }, { type: 'rifa.round', round: r }).entries;
-  const [o1, o2] = r.out;
-  const endOf = (o: typeof o1) => o!.startsAt + SCENE_MS[o!.scene];
+  const r = as(full, 'discard');
+  const after = applyHostEvent(empty, step(r)).entries;
 
-  it('shows everyone in the bag until each step is revealed', () => {
-    expect(statusOf(visibleEntries(after, r, 1_000))).toMatchObject({ L0: 'bag', L1: 'bag', L3: 'bag' });
-    expect(statusOf(visibleEntries(after, r, endOf(o1) - 1))).toMatchObject({ L1: 'bag', L3: 'bag', L0: 'bag' });
+  it('visibleEntries hides each overboard one until its reveal and the winner until its start', () => {
+    expect(statusOf(visibleEntries(after, r, 9_499))).toMatchObject({ L1: 'bag', L3: 'bag', L0: 'bag' });
+    expect(statusOf(visibleEntries(after, r, 9_500))).toMatchObject({ L1: 'out', L3: 'bag', L0: 'bag' });
+    expect(statusOf(visibleEntries(after, r, 39_999))).toMatchObject({ L1: 'out', L3: 'out', L0: 'bag' });
+    expect(statusOf(visibleEntries(after, r, 40_000))).toMatchObject({ L0: 'won' });
+    expect(visibleEntries(after, r, 46_000)).toBe(after);
+    expect(visibleEntries(after, null, 0)).toBe(after);
   });
-  it('an out one changes when its scene ends', () => {
-    expect(statusOf(visibleEntries(after, r, endOf(o1)))).toMatchObject({ L1: 'out', L3: 'bag', L0: 'bag' });
-    expect(statusOf(visibleEntries(after, r, endOf(o2) - 1))).toMatchObject({ L1: 'out', L3: 'bag', L0: 'bag' });
-  });
-  it('the winner changes from its start', () => {
-    expect(statusOf(visibleEntries(after, r, r.winner.startsAt - 1)).L0).toBe('bag');
-    expect(statusOf(visibleEntries(after, r, r.winner.startsAt))).toMatchObject({ L0: 'won', L1: 'out', L3: 'out' });
-    expect(visibleEntries(after, r, r.endsAt)).toBe(after);
-  });
+
   it('leaves alone what the round did not change', () => {
-    const kept = draw('return');
-    const keptAfter = applyHostEvent({ entries: bag(), winners: [], rounds: 0, round: null }, { type: 'rifa.round', round: kept }).entries;
+    const keptAfter = applyHostEvent(empty, step(holding)).entries;
     // Discarded by hand during the round: shown at once, it was not the round's doing.
     const byHand = applyBagEvent(keptAfter, { type: 'rifa.bag', changes: { L1: 'out' } });
-    expect(statusOf(visibleEntries(byHand, kept, 1_000))).toMatchObject({ L0: 'bag', L1: 'out' });
-    expect(visibleEntries(after, null, 1_000)).toBe(after);
+    expect(statusOf(visibleEntries(byHand, holding, 1_000)).L1).toBe('out');
   });
 });
 
 describe('visibleWinners (no spoilers)', () => {
-  const r = draw('return', 1);
   const before: WinnersItem[] = [{ kind: 'win', round: 1, entryId: 'L5', name: 'Fer' }, { kind: 'reset' }];
-  const winners = applyHostEvent({ entries: bag(), winners: before, rounds: 1, round: null }, { type: 'rifa.round', round: r }).winners;
+  const r: Round = { ...full, n: 2 };
+  const winners = applyHostEvent({ entries: bag(), winners: before, rounds: 1, round: null }, step(r)).winners;
 
-  it('adds the new winner only from its start', () => {
-    expect(visibleWinners(winners, r, r.winner.startsAt - 1)).toEqual(before);
-    expect(visibleWinners(winners, r, r.winner.startsAt)).toEqual(winners);
-    expect(visibleWinners(winners, r, r.endsAt)).toEqual(winners);
+  it('visibleWinners adds the winner from its start and has nothing to hide before it is drawn', () => {
+    expect(visibleWinners(before, { ...holding, n: 2 }, 9_500)).toEqual(before);
+    expect(visibleWinners(winners, r, 39_999)).toEqual(before);
+    expect(visibleWinners(winners, r, 40_000)).toEqual(winners);
     expect(visibleWinners(winners, null, 0)).toEqual(winners);
   });
 });

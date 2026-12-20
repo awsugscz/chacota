@@ -1,6 +1,6 @@
-import { isPlaying, winOf, withResetMark } from '../bag';
-import type { BagEntry, BagReply, EntryStatus, RifaEvent, Round, WinnersItem } from '../model';
-import { revealOf } from '../timeline';
+import { winOf, withResetMark } from '../bag';
+import type { BagEntry, BagReply, EntryStatus, OutStep, RifaEvent, Round, WinnerStep, WinnersItem } from '../model';
+import { isAhead, newSteps, progressOf, revealOf, roundOver, stepCount } from '../timeline';
 
 export type BagEvent = Extract<RifaEvent, { type: 'rifa.bag' }>;
 
@@ -12,13 +12,29 @@ export interface HostData {
   round: Round | null;
 }
 
-export function advanceState(
-  s: { opened: boolean; round: Round | null; inBag: number },
-  now: number,
-): { label: 'open' | 'draw' | 'drawing'; disabled: boolean } {
+export type AdvanceLabel = 'open' | 'draw' | 'outPlaying' | 'next' | 'champion' | 'winnerPlaying';
+export interface AdvanceState {
+  label: AdvanceLabel;
+  disabled: boolean;
+  /** For the overboard labels: which step of how many. */
+  n?: number;
+  total?: number;
+}
+
+/**
+ * The main button. Between rounds it draws; during one it follows the newest step: off while a
+ * scene plays (so a double press can't skip it), and once an overboard scene ended it offers the
+ * next overboard step or, when none is left to draw (`pool` is who the next step may draw), the champion.
+ */
+export function advanceState(s: { opened: boolean; round: Round | null; inBag: number; pool: number }, now: number): AdvanceState {
+  const { round } = s;
   if (!s.opened) return { label: 'open', disabled: false };
-  if (isPlaying(s, now)) return { label: 'drawing', disabled: true };
-  return { label: 'draw', disabled: s.inBag === 0 };
+  if (!round || roundOver(round, now)) return { label: 'draw', disabled: s.inBag === 0 };
+  if (round.winner) return { label: 'winnerPlaying', disabled: true };
+  const last = round.out[round.out.length - 1]!;
+  if (now < revealOf(last)) return { label: 'outPlaying', disabled: true, n: round.out.length, total: round.k };
+  if (round.out.length < round.k && s.pool >= 2) return { label: 'next', disabled: false, n: round.out.length + 1, total: round.k };
+  return { label: 'champion', disabled: false };
 }
 
 export function applyBagEvent(entries: BagEntry[], e: BagEvent): BagEntry[] {
@@ -32,29 +48,35 @@ export function applyBagEvent(entries: BagEntry[], e: BagEvent): BagEntry[] {
   });
 }
 
-/** What the server does to the bag when it draws: the winner won and, if so chosen, the out ones are discarded. */
-function applyRoundEntries(entries: BagEntry[], round: Round): BagEntry[] {
-  const changes: Record<string, EntryStatus> = { [round.winner.entryId]: 'won' };
-  if (round.onOverboard === 'discard') for (const o of round.out) changes[o.entryId] = 'out';
+/** What the server marked when it drew these steps: the winner won and, if so chosen, the out ones are discarded. */
+function markSteps(entries: BagEntry[], round: Round, steps: { out: OutStep[]; winner: WinnerStep | null }): BagEntry[] {
+  const changes: Record<string, EntryStatus> = {};
+  if (round.onOverboard === 'discard') for (const o of steps.out) changes[o.entryId] = 'out';
+  if (steps.winner) changes[steps.winner.entryId] = 'won';
   return applyBagEvent(entries, { type: 'rifa.bag', changes });
 }
 
 /**
- * Bag statuses after any event. Each event only sets statuses, so replaying the events that arrived
- * while a `bag()` fetch was in flight gives the right bag whether the fetch read before or after them.
+ * Bag statuses after any event. Each event only sets statuses, and a step event marks only its own
+ * (newest) step, so replaying the events that arrived while a `bag()` fetch was in flight gives the
+ * right bag whether the fetch read before or after them.
  */
 export function applyEntriesEvent(entries: BagEntry[], e: RifaEvent): BagEntry[] {
-  return e.type === 'rifa.round' ? applyRoundEntries(entries, e.round) : applyBagEvent(entries, e);
+  if (e.type === 'rifa.bag') return applyBagEvent(entries, e);
+  const { round } = e;
+  return markSteps(entries, round, newSteps(round, { n: round.n, steps: stepCount(round) - 1 }));
 }
 
 export function applyHostEvent(d: HostData, e: RifaEvent): HostData {
-  if (e.type === 'rifa.round') {
-    // A snapshot taken after the draw already has this round.
-    if (e.round.n <= d.rounds) return d;
+  if (e.type === 'rifa.step') {
     const { round } = e;
+    // A snapshot or a bag reply read after this step already has it.
+    if (!isAhead(round, progressOf(d.round))) return d;
+    // Every step this screen has not seen, also one whose event it missed.
+    const added = newSteps(round, progressOf(d.round));
     return {
-      entries: applyRoundEntries(d.entries, round),
-      winners: [...d.winners, winOf(round)],
+      entries: markSteps(d.entries, round, added),
+      winners: added.winner ? [...d.winners, winOf(round.n, added.winner)] : d.winners,
       rounds: round.n,
       round,
     };
@@ -64,26 +86,27 @@ export function applyHostEvent(d: HostData, e: RifaEvent): HostData {
 
 /**
  * Folds a `bag()` reply into the screen's data. The bag is the server's, plus the events that
- * arrived while the fetch was in flight (`missed`). A reply with a round this screen has not had an
- * event for yet (the event is still on its way) was read after every event this screen has, so it
- * is taken as it is, with that round and its winner: the result stays hidden until its step, and
- * the late event is skipped as already applied. Replaying older events over it would undo the
- * round's marks. A hand change made right after the draw heals on the next fetch.
+ * arrived while the fetch was in flight (`missed`). A reply further along than this screen (a step
+ * whose event is still on its way) was read after every event this screen has, so it is taken as
+ * it is, with its round and winners: the result stays hidden until its step, and the late event is
+ * skipped as already applied. Replaying older events over it would undo the round's marks. A hand
+ * change made right after the step heals on the next fetch.
  */
 export function applyBagReply(d: HostData, reply: Pick<BagReply, 'entries' | 'rounds' | 'round' | 'winners'>, missed: RifaEvent[]): HostData {
-  if (reply.rounds > d.rounds) return { entries: reply.entries, winners: reply.winners, rounds: reply.rounds, round: reply.round };
+  if (reply.round && isAhead(reply.round, progressOf(d.round))) {
+    return { entries: reply.entries, winners: reply.winners, rounds: reply.rounds, round: reply.round };
+  }
   return { ...d, entries: missed.reduce(applyEntriesEvent, reply.entries) };
 }
 
 /**
- * The bag as the audience may see it. The server marks the round's result when it draws, so while
- * the round plays each of its entries keeps its status from before the round (in the bag) until
- * its step is revealed: an out one when its scene ends, the winner from its start.
+ * The bag as the audience may see it. The server marks each step when it draws it, a moment before
+ * its scene: an out one stays in the bag until its scene ends, the winner until its scene starts.
  */
 export function visibleEntries(entries: BagEntry[], round: Round | null, now: number): BagEntry[] {
-  if (!round || now >= round.endsAt) return entries;
+  if (!round || roundOver(round, now)) return entries;
   const hidden = new Map<string, EntryStatus>();
-  if (now < round.winner.startsAt) hidden.set(round.winner.entryId, 'won');
+  if (round.winner && now < round.winner.startsAt) hidden.set(round.winner.entryId, 'won');
   if (round.onOverboard === 'discard') for (const o of round.out) if (now < revealOf(o)) hidden.set(o.entryId, 'out');
   if (hidden.size === 0) return entries;
   // Only what the round did is hidden; a change made by hand meanwhile shows at once.
@@ -92,7 +115,7 @@ export function visibleEntries(entries: BagEntry[], round: Round | null, now: nu
 
 /** The winners as the audience may see them: the round's winner appears from its start. */
 export function visibleWinners(winners: WinnersItem[], round: Round | null, now: number): WinnersItem[] {
-  if (!round || now >= round.winner.startsAt) return winners;
+  if (!round?.winner || now >= round.winner.startsAt) return winners;
   return winners.filter((w) => !(w.kind === 'win' && w.round === round.n));
 }
 

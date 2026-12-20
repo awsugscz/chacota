@@ -1,5 +1,5 @@
 import type { EntryStatus, OnOverboard, PlayerSnapshot, RifaEvent, Round } from '../model';
-import { revealOf } from '../timeline';
+import { isAhead, newSteps, progressOf, revealOf, roundOver, type Progress } from '../timeline';
 
 export type PhoneView =
   | { kind: 'idle'; status: EntryStatus }
@@ -13,8 +13,8 @@ export interface PhoneData {
   /** The round to play or to stay on; null before the first one and after a reset. */
   round: Round | null;
   wins: number[];
-  /** Number of the last round applied, so a round replayed late is not applied twice. */
-  lastRound: number;
+  /** How far it followed the rounds, so a step replayed late is not applied twice (also after a reset). */
+  seen: Progress;
 }
 
 // The line under the flood follows the status: it is the round's choice unless the presenter
@@ -22,18 +22,19 @@ export interface PhoneData {
 const flood = (status: EntryStatus): PhoneView => ({ kind: 'flood', onOverboard: status === 'out' ? 'discard' : 'return' });
 
 /**
- * What the phone shows. The server marks a round's result when it draws, so while the round plays
- * the status may already say it: the round's timeline decides instead. One who goes overboard
- * floods once their own step ends, the winner sees the win from the winner step, everyone else
- * watches the scene. After the round the flood and the win stay until the next one.
+ * What the phone shows. The server marks each step when it draws it, a moment before its scene, so
+ * while the round plays the status may already say it: the round's timeline decides instead. One
+ * who goes overboard floods once their own scene ends, the winner sees the win from the winner
+ * step, everyone else watches the stage (also while the presenter holds a name afloat). After the
+ * round the flood and the win stay until the next one.
  */
 export function phoneView(playerId: string, status: EntryStatus, round: Round | null, now: number): PhoneView {
   if (!round) return { kind: 'idle', status };
   const out = round.out.find((o) => o.entryId === playerId);
-  const isWinner = round.winner.entryId === playerId;
-  if (now < round.endsAt) {
+  const isWinner = round.winner?.entryId === playerId;
+  if (!roundOver(round, now)) {
     if (out && now >= revealOf(out)) return flood(status);
-    if (isWinner && now >= round.winner.startsAt) return { kind: 'won', round: round.n };
+    if (isWinner && now >= round.winner!.startsAt) return { kind: 'won', round: round.n };
     return { kind: 'scene' };
   }
   if (out && status !== 'won') return flood(status);
@@ -44,28 +45,30 @@ export function phoneView(playerId: string, status: EntryStatus, round: Round | 
 
 /** The wins the phone may show: the one of the round playing counts from its winner step. */
 export function revealedWins(wins: number[], round: Round | null, now: number): number[] {
-  if (!round || now >= round.winner.startsAt) return wins;
+  if (!round?.winner || now >= round.winner.startsAt) return wins;
   return wins.filter((n) => n !== round.n);
 }
 
 export function initialPhoneData(s: Partial<PlayerSnapshot>): PhoneData {
   const round = s.round ?? null;
-  return { status: s.status ?? 'bag', round, wins: s.wins ?? [], lastRound: round?.n ?? 0 };
+  return { status: s.status ?? 'bag', round, wins: s.wins ?? [], seen: progressOf(round) };
 }
 
 export function applyPhoneEvent(d: PhoneData, playerId: string, e: RifaEvent): PhoneData {
-  if (e.type === 'rifa.round') {
+  if (e.type === 'rifa.step') {
     const { round } = e;
-    // A snapshot read after the draw already has this round.
-    if (round.n <= d.lastRound) return d;
-    // What the server marked when it drew: the winner won and, if so chosen, the out ones are discarded.
-    const won = round.winner.entryId === playerId;
-    const discarded = round.onOverboard === 'discard' && round.out.some((o) => o.entryId === playerId);
+    // A snapshot read after this step already has it.
+    if (!isAhead(round, d.seen)) return d;
+    // What the server marked at each step this phone has not seen: the winner won and, if so
+    // chosen, the out ones are discarded.
+    const added = newSteps(round, d.seen);
+    const won = added.winner?.entryId === playerId;
+    const discarded = round.onOverboard === 'discard' && added.out.some((o) => o.entryId === playerId);
     return {
       status: won ? 'won' : discarded ? 'out' : d.status,
       round,
       wins: won ? [...d.wins, round.n] : d.wins,
-      lastRound: round.n,
+      seen: progressOf(round),
     };
   }
   // A reset puts everyone back in the bag, and the phone stops showing the last round.
