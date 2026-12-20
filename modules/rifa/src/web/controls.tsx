@@ -6,18 +6,22 @@ import type { OnOverboard } from '../model';
 
 const CHOICES: OnOverboard[] = ['discard', 'return'];
 
-/** Under the bag: the hint, "↺ Reiniciar", and what happens to the ones that go overboard. */
+/** Under the bag: the hint, "↺ Reiniciar", the sound switch, and what happens to the ones that go overboard. */
 export function Controls({
   onOverboard,
   onOverboardChange,
   onReset,
   resetDisabled,
+  sound,
+  onSoundChange,
   failed,
 }: {
   onOverboard: OnOverboard;
   onOverboardChange(value: OnOverboard): void;
   onReset(): void;
   resetDisabled: boolean;
+  sound: boolean;
+  onSoundChange(on: boolean): void;
   failed: boolean;
 }) {
   const t = useTranslations('rifa.host');
@@ -34,6 +38,16 @@ export function Controls({
         >
           <span aria-hidden="true">↺</span>
           {t('resetButton')}
+        </button>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={sound}
+          onClick={() => onSoundChange(!sound)}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-noche-3 px-4 font-semibold text-niebla transition-colors hover:bg-noche-2 hover:text-blanco"
+        >
+          <span aria-hidden="true">{sound ? '🔊' : '🔇'}</span>
+          {t(sound ? 'sound.on' : 'sound.off')}
         </button>
       </div>
       <div role="group" aria-labelledby={label} className="flex flex-wrap items-center gap-2">

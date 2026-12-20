@@ -11,9 +11,11 @@ import { Controls } from './controls';
 import { advanceState, applyBagReply, applyHostEvent, visibleEntries, visibleWinners, type HostData } from './host-state';
 import { OverboardStrip } from './overboard-strip';
 import { ScenePlayer } from './scene-player';
+import { setSoundOn, useSoundOn } from './sound-setting';
 import { Duende, DuendeDefs } from './scenes/duende';
 import { Stage, Stars, useSvgIds } from './scenes/stage';
 import { SCENE_STYLES } from './scenes/styles';
+import { useRoundSounds } from './use-round-sounds';
 import { useRoundTicker } from './use-round-ticker';
 import { WinnersList } from './winners-list';
 
@@ -269,6 +271,9 @@ export function RifaHost({ snapshot, clock, playerCount, subscribe, hostAction, 
 
   // Re-render when the next step starts or is revealed, and when the round ends; not before mount.
   useRoundTicker(data.round, clock, ready);
+  // Only the presenter's screen sounds: each chapuzón and the winner's crown.
+  const sound = useSoundOn();
+  useRoundSounds(data.round, clock, ready);
 
   const label = t(`advance.${advance.label}`, { n: advance.n ?? 0, total: advance.total ?? 0 });
   useEffect(() => setAdvanceLabel(label), [label, setAdvanceLabel]);
@@ -330,6 +335,8 @@ export function RifaHost({ snapshot, clock, playerCount, subscribe, hostAction, 
         onOverboardChange={changeOnOverboard}
         onReset={reset}
         resetDisabled={playing || shown.every((e) => e.status === 'bag')}
+        sound={sound}
+        onSoundChange={setSoundOn}
         failed={failed}
       />
     </div>
