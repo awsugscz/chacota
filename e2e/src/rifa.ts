@@ -1,6 +1,7 @@
 /**
- * Two Rifa runs in Chrome: list mode (names typed by the presenter, no phones, reset, final screen)
- * and QR mode (two phones, one goes overboard and the other wins, verification codes, history column).
+ * Two Rifa runs in Chrome: list mode (names typed by the presenter, no phones, the round step by step
+ * with its chapuzón, sounds, reset, final screen) and QR mode (two phones, one goes overboard and the
+ * other wins, verification codes, history column).
  * Needs the local services running (see e2e/README.md).
  */
 import { mkdirSync } from 'node:fs';
@@ -18,7 +19,7 @@ const fail = (msg: string): never => {
   throw new Error(msg);
 };
 
-// A round is 1.5 s + the out scenes (7-9 s each) + 6 s for the winner.
+// Each step is 1.5 s + its scene: 7-9 s for an out one, 6 s for the winner.
 const ROUND_MS = 45_000;
 // The reset mark reads "↺ Reinicio" (the arrow is its own span).
 const RESET_MARK = /^↺\s*Reinicio$/;
@@ -31,12 +32,40 @@ const buttonReady = (page: Page, label: string) =>
     { timeout: ROUND_MS },
   );
 
-/** Presses "Sortear ronda" and waits for the round to play and the button to come back. */
-async function drawRound(host: Page) {
+/** The label of the first enabled button among the main button's step labels, once there is one. */
+const nextStep = async (page: Page) =>
+  (await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('button')]
+        .filter((b) => !b.disabled)
+        .map((b) => b.textContent?.trim() ?? '')
+        .find((t) => /^Siguiente · al agua \d+ de \d+$/.test(t) || t === '¡Ver al campeón! 👑' || t === 'Sortear ronda'),
+    undefined,
+    { timeout: ROUND_MS },
+  ).then((h) => h.jsonValue())) as string;
+
+/** Presses `label` and waits until it is gone, so a step is never pressed twice. */
+async function press(page: Page, label: string) {
+  await page.getByRole('button', { name: label, exact: true }).click();
+  await page.waitForFunction((text) => ![...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === text && !b.disabled), label, {
+    timeout: 10_000,
+  });
+}
+
+/**
+ * Plays a whole round: "Sortear ronda", then each "Siguiente" and finally "¡Ver al campeón! 👑" as
+ * soon as each is offered, until "Sortear ronda" is back. `beforeChampion` runs while the last
+ * name floats.
+ */
+async function playRound(host: Page, beforeChampion?: () => Promise<void>) {
   await buttonReady(host, 'Sortear ronda');
-  await host.getByRole('button', { name: 'Sortear ronda', exact: true }).click();
-  await host.getByRole('button', { name: 'Sorteando…' }).waitFor({ timeout: 10_000 });
-  await buttonReady(host, 'Sortear ronda');
+  await press(host, 'Sortear ronda');
+  for (;;) {
+    const label = await nextStep(host);
+    if (label === 'Sortear ronda') return;
+    if (label === '¡Ver al campeón! 👑') await beforeChampion?.();
+    await press(host, label);
+  }
 }
 
 const winnersItems = (host: Page) => host.locator('section').filter({ has: host.getByRole('heading', { name: 'Ganadores' }) }).locator('li');
@@ -76,11 +105,29 @@ try {
   for (const name of ['Ana', 'Beto', 'Caro']) await host.getByRole('button', { name: `Descartar a ${name}` }).waitFor();
   step('list rifa opened with its 3 names and no PIN');
 
-  await drawRound(host);
+  // The sounds are served and the switch remembers its choice.
+  const served = await host.evaluate(async () => (await fetch('/rifa/al-agua.mp3')).ok && (await fetch('/rifa/ganador.mp3')).ok);
+  if (!served) fail('The rifa sounds are not served');
+  const sound = host.getByRole('switch');
+  if ((await sound.getAttribute('aria-checked')) !== 'true') fail('Sound should start on');
+  await sound.click();
+  if ((await sound.getAttribute('aria-checked')) !== 'false' || !(await sound.textContent())?.includes('Sin sonido')) fail('The sound switch did not turn off');
+  await sound.click();
+  step('sounds served; the sound switch turns off and on');
+
+  // 3 names and 1 overboard: the overboard one floats in the chapuzón until "¡Ver al campeón! 👑".
+  await playRound(host, async () => {
+    await host.getByText('¡AL AGUA!').waitFor();
+    await host.getByText('Al agua en esta ronda').waitFor();
+    // Let the name land and float before the screenshot.
+    await host.waitForTimeout(1_500);
+    await shot(host, 'list-2-splash');
+    if (await winnersItems(host).count()) fail('A winner shows before the champion step');
+  });
   await winnersItems(host).first().waitFor();
   if ((await winnersItems(host).count()) !== 1) fail('Expected exactly 1 winner after the first round');
-  await shot(host, 'list-2-round');
-  step('one round played: 1 winner and the draw button is back');
+  await shot(host, 'list-3-round');
+  step('one round played step by step: the chapuzón waited for the champion, 1 winner and the draw button is back');
 
   // Discard a name still in the bag, then reset.
   await host.getByRole('button', { name: /^Descartar a / }).first().click();
@@ -89,7 +136,7 @@ try {
   await host.getByRole('button', { name: 'Reiniciar' }).click();
   await host.getByText(RESET_MARK).waitFor({ timeout: 10_000 });
   await host.getByRole('button', { name: /^Descartar a / }).nth(2).waitFor({ timeout: 10_000 });
-  await shot(host, 'list-3-reset');
+  await shot(host, 'list-4-reset');
   step('reset: everyone is back in the bag and the winners list keeps its reset mark');
 
   await host.getByRole('button', { name: 'Terminar', exact: true }).click();
@@ -98,7 +145,7 @@ try {
   await host.getByText('Ronda 1', { exact: true }).waitFor();
   await host.getByText(RESET_MARK).waitFor();
   if (await host.getByRole('link', { name: 'Ver resultados' }).count()) fail('List mode shows a results link');
-  await shot(host, 'list-4-final');
+  await shot(host, 'list-5-final');
   step('final screen lists the winner and the reset mark, with no results link');
 
   // QR mode: two phones.
@@ -144,7 +191,7 @@ try {
       .waitFor({ timeout: ROUND_MS })
       .then(async () => ((await p.getByText('¡Ganaste!').count()) > 0 ? 'won' : 'out'));
   const outcomes = Promise.all([outcome(ana), outcome(beto)]);
-  await drawRound(host);
+  await playRound(host);
   const [a, b] = await outcomes;
   if (a === b) fail(`Expected one phone overboard and one winner, got ${a} and ${b}`);
   await shot(ana, `qr-3-phone-${a}`);

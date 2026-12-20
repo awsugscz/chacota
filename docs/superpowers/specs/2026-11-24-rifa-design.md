@@ -2,6 +2,8 @@
 
 Fecha: 2026-11-24 · Estado: borrador para aprobar
 
+Cambiada por [2026-12-20-rifa-siguiente-design.md](2026-12-20-rifa-siguiente-design.md): la ronda se revela paso a paso con Siguiente, el chapuzón reemplaza al banner y la pantalla grande suena.
+
 ## Qué es y por qué
 
 Rifa solidaria es la tercera actividad de Chacota, después de Tiluchi y Embolsau. Sirve para elegir al azar a una persona (o un ítem) de una lista, de forma visual y divertida, en la pantalla grande de un meetup o un stream. El nombre viene de las rifas solidarias, algo clásico de Santa Cruz de la Sierra. No hay premios ni plata de por medio: es solo el sorteo.
@@ -50,8 +52,8 @@ Cómo encajan los dos modos en la plataforma:
 
 Cómo llega una ronda a las pantallas *(decisión del diseñador)*:
 
-- **Un solo aviso por ronda (elegido).** El servidor sortea toda la ronda de una vez y manda un solo evento `rifa.round` con la secuencia completa (los al agua con su escena, el ganador) y una hora de arranque en el reloj del servidor. Cada pantalla la reproduce sola, sincronizada con `clock.now()`. Alguien muy curioso podría ver el ganador unos segundos antes inspeccionando la red. Para una rifa de meetup no importa: el resultado ya está decidido y no se gana nada con saberlo antes.
-- **Un aviso por paso**, que la pantalla del admin va pidiendo, como el `tick` de Embolsau. No hay forma de adelantarse, pero suma partes móviles y depende de que la pestaña del admin siga marcando el ritmo. Descartado.
+- **Un solo aviso por ronda (elegido primero, reemplazado el 2026-12-20 por un aviso por paso: cada apretón del botón principal saca un paso y publica `rifa.step`).** El servidor sortea toda la ronda de una vez y manda un solo evento `rifa.round` con la secuencia completa (los al agua con su escena, el ganador) y una hora de arranque en el reloj del servidor. Cada pantalla la reproduce sola, sincronizada con `clock.now()`. Alguien muy curioso podría ver el ganador unos segundos antes inspeccionando la red. Para una rifa de meetup no importa: el resultado ya está decidido y no se gana nada con saberlo antes.
+- **Un aviso por paso**, que la pantalla del admin va pidiendo, como el `tick` de Embolsau. No hay forma de adelantarse, pero suma partes móviles y depende de que la pestaña del admin siga marcando el ritmo. Descartado al principio; hoy es el elegido, con el ritmo puesto a mano por el botón principal.
 
 ## Lo que se decidió
 
@@ -89,9 +91,9 @@ Cada inscrito (jugador de la plataforma en el modo QR, o nombre de la lista en e
 
 ### Sorteo (servidor)
 
-- El sorteo vive en `ActivityServer.advance`, que es el botón principal. Lee la bolsa, sortea con `crypto.randomInt` los `k` al agua y el ganador, y elige al azar una de las cuatro escenas para cada al agua. Después guarda todo con `live.transition` (protegida por versión) y publica `rifa.round` con la secuencia y `startsAt = live.now() + 1500 ms`, para que el evento llegue a todos antes de arrancar.
+- El sorteo vive en `ActivityServer.advance`, que es el botón principal. Cada apretón saca **un paso**: un al agua (con una de las cuatro escenas al azar) mientras no salieron los `k` de la ronda, y después el ganador, siempre con `crypto.randomInt` sobre quienes están en la bolsa en ese momento. Guarda la ronda como va con `live.transition` (protegida por versión) y publica `rifa.step` con la ronda hasta ese paso y `startsAt = live.now() + 1500 ms`. Mientras corre la escena del paso, otro apretón no hace nada.
 - Si la rifa todavía no está abierta (el `advance` que saca a la sesión del lobby en el modo QR), `advance` solo la abre, sin sortear. En el modo lista la rifa nace abierta.
-- La duración de la reproducción la calcula el servidor con las duraciones fijas de cada escena (unos 6 a 8 s por cada al agua y unos 6 s el ganador). Así sabe hasta cuándo ignorar otra ronda (`round.endsAt`).
+- La duración de la reproducción la calcula el servidor con las duraciones fijas de cada escena (unos 6 a 8 s por cada al agua y unos 6 s el ganador). La ronda termina cuando termina la escena del ganador; hasta entonces no empieza otra ni se reinicia.
 - Las acciones del admin son `hostActions`: `setOnOverboard` (descartar o volver), `discard`, `restore` y `reset`. Cada una transiciona con versión y devuelve la nueva `version`, así el botón principal queda sincronizado. Hay una más, `bag()`, que solo lee (ver "Pantalla del admin").
 - Cada cambio de la bolsa publica un evento corto (`rifa.bag`) con los ids que cambiaron de estado, para que cada celular sepa si quedó descartado, devuelto o reiniciado.
 - El generador aleatorio se puede inyectar, para que los tests sean deterministas.
@@ -116,11 +118,11 @@ Validada con bocetos en esta conversación: la **opción B, "la bolsa a la vista
 
 - Escenario arriba y lista de ganadores por ronda a la derecha (con las marcas de reinicio).
 - Abajo, todos los inscritos como cartelitos. En la bolsa se ven normales, los descartados con 💧 y tachados, y los ganadores con 👑 en dorado. El estado no depende solo del color. Tocar un cartelito lo descarta o lo devuelve, y un ganador no se puede tocar. Con muchos inscritos, los cartelitos se achican y la zona se desplaza.
-- El selector "Al agua: descartar / vuelven a la bolsa" y "↺ Reiniciar" van en la pantalla de la actividad. "Terminar" y el botón principal son de la plataforma, y el texto del botón lo pone la actividad (`setAdvanceLabel`: "Sortear ronda", "Sorteando…"). Con la bolsa vacía o una ronda en curso, la actividad lo apaga (`setAdvanceDisabled`).
+- El selector "Al agua: descartar / vuelven a la bolsa" y "↺ Reiniciar" van en la pantalla de la actividad. "Terminar" y el botón principal son de la plataforma, y el texto del botón lo pone la actividad (`setAdvanceLabel`: "Sortear ronda", "Al agua 1 de 2…", "Siguiente · al agua 2 de 2", "¡Ver al campeón! 👑", "Revelando al campeón…"). Con la bolsa vacía o una ronda en curso, la actividad lo apaga (`setAdvanceDisabled`).
 - El subtítulo del encabezado muestra el progreso (`setSubtitle`), por ejemplo "Ronda 3 · 23 en la bolsa".
-- En el modo QR, la lista de cartelitos se actualiza cuando entra alguien: cuando cambia `playerCount`, la pantalla vuelve a pedir la bolsa con la acción `bag()`. Devuelve `{ version, entries, rounds, round, winners, onOverboard }`: con la ronda y los ganadores, si la respuesta llega antes que el evento `rifa.round`, la pantalla igual tapa el resultado hasta su paso y no adelanta nada de esa ronda.
+- En el modo QR, la lista de cartelitos se actualiza cuando entra alguien: cuando cambia `playerCount`, la pantalla vuelve a pedir la bolsa con la acción `bag()`. Devuelve `{ version, entries, rounds, round, winners, onOverboard }`: con la ronda y los ganadores, si la respuesta llega antes que el evento `rifa.step`, la pantalla igual tapa el resultado hasta su paso y no adelanta nada de esa ronda.
 - En un celular (admin en el teléfono) se apila: escenario, ganadores, cartelitos y controles. Todo se maneja desde esta pantalla *(confirmado)*.
-- La pantalla del admin reproduce cada ronda a partir del evento `rifa.round`, igual que los celulares. Así, dos pestañas del admin (por ejemplo, el celular como control y la laptop en el proyector) muestran las mismas rondas. En el modo lista no se conecta ningún celular: el evento solo lo escucha la pantalla del admin, por la misma conexión en tiempo real que el marco de la plataforma ya usa en todas las sesiones *(decisión mía, después de la revisión: hoy el botón principal del marco no le devuelve a la actividad el resultado de `advance`)*.
+- La pantalla del admin reproduce cada paso a partir del evento `rifa.step`, igual que los celulares. Así, dos pestañas del admin (por ejemplo, el celular como control y la laptop en el proyector) muestran las mismas rondas. En el modo lista no se conecta ningún celular: el evento solo lo escucha la pantalla del admin, por la misma conexión en tiempo real que el marco de la plataforma ya usa en todas las sesiones *(decisión mía, después de la revisión: hoy el botón principal del marco no le devuelve a la actividad el resultado de `advance`)*.
 
 ### Celular (`Play`, solo modo QR)
 
@@ -133,7 +135,7 @@ Validada con bocetos en esta conversación: la **opción B, "la bolsa a la vista
 
 ### Escenas
 
-Validadas con bocetos animados en esta conversación (ver "Referencias"). Cada una dura unos 6 a 8 s y termina con "¡Al agua!". El servidor elige una al azar para cada persona que va al agua.
+Validadas con bocetos animados en esta conversación (ver "Referencias"). Cada una dura unos 6 a 8 s; al terminar, el nombre se zambulle en el chapuzón y queda flotando hasta el Siguiente. El servidor elige una al azar para cada persona que va al agua.
 
 1. **El retrete:** el cartel con el nombre cae a la taza con agua clara, alguien tira la cadena y el cartel se va girando en espiral hasta desaparecer, con burbujas.
 2. **El globazo (carnaval):** el duende lleva el cartel en el pecho. Le tiran un globo de agua: se aplasta, el sombrero salta y el cartel se moja. Con el segundo globo el cartel se rompe en dos y cae al pasto. De fondo, banderitas verdes, blancas y de colores, serpentinas, confeti en el pasto y un letrero que dice "Carnavalito".
@@ -156,7 +158,7 @@ Al apretar "Terminar", la pantalla grande muestra la lista de ganadores por rond
 
 ### Datos
 
-- El estado de la sesión (`RifaState`) guarda el modo, X, la opción "descartar o volver", si la rifa ya está abierta (`opened`), los ids descartados y ganadores, la lista de ganadores con sus marcas de reinicio, cuántas rondas van y la última ronda (secuencia, `startsAt` de cada paso, `endsAt`). En el modo lista también guarda los nombres, cada uno con un id propio. Con 1000 inscritos esto entra con holgura en un ítem de DynamoDB.
+- El estado de la sesión (`RifaState`) guarda el modo, X, la opción "descartar o volver", si la rifa ya está abierta (`opened`), los ids descartados y ganadores, la lista de ganadores con sus marcas de reinicio, cuántas rondas van y la última ronda (los pasos que salieron, cada uno con su `startsAt`). En el modo lista también guarda los nombres, cada uno con un id propio. Con 1000 inscritos esto entra con holgura en un ítem de DynamoDB.
 - Todo cambio va por `live.transition`. Solo escribe el admin, así que no hay escrituras concurrentes de muchos celulares ni hace falta repartir en particiones.
 - **Cuánto duran los datos:**
   - **Modo lista:** el registro de la sesión, con los nombres escritos, se borra a las 48 h *(confirmado)*.
