@@ -1,4 +1,5 @@
-import { LEAD_MS, SCENES, SCENE_MS, WINNER_MS, type BagEntry, type Entry, type OutStep, type Round, type RifaState, type WinnersItem } from './model';
+import { LEAD_MS, SCENES, type BagEntry, type Entry, type Round, type RifaState, type WinnerStep, type WinnersItem } from './model';
+import { newSteps, progressOf, roundOver } from './timeline';
 
 /** Integer in [0, max). */
 export type RandomInt = (max: number) => number;
@@ -9,36 +10,40 @@ export function bagEntries(entries: Entry[], state: Pick<RifaState, 'discarded' 
   return entries.map((e) => ({ ...e, status: won.has(e.id) ? 'won' : out.has(e.id) ? 'out' : 'bag' }));
 }
 
-export function drawRound(pool: Entry[], state: RifaState, now: number, randomInt: RandomInt): Round | null {
-  if (pool.length === 0) return null;
-  const k = Math.min(state.overboard, pool.length - 1);
-  const a = [...pool];
-  // Partial Fisher–Yates: the first k+1 slots hold the picks.
-  for (let i = 0; i <= k; i++) {
-    const j = i + randomInt(a.length - i);
-    [a[i], a[j]] = [a[j]!, a[i]!];
-  }
-  let t = now + LEAD_MS;
-  const out: OutStep[] = [];
-  for (let i = 0; i < k; i++) {
-    const e = a[i]!;
-    const scene = SCENES[randomInt(SCENES.length)]!;
-    out.push({ entryId: e.id, name: e.name, scene, startsAt: t });
-    t += SCENE_MS[scene];
-  }
-  const w = a[k]!;
-  return {
-    n: state.rounds + 1,
-    onOverboard: state.onOverboard,
-    out,
-    winner: { entryId: w.id, name: w.name, startsAt: t },
-    endsAt: t + WINNER_MS,
-  };
+/** Who a step may draw: in the bag now, minus those already overboard in `round` (the round in progress, or null). */
+export function poolOf(entries: BagEntry[], round: Round | null): Entry[] {
+  const out = new Set(round?.out.map((o) => o.entryId));
+  return entries.filter((e) => e.status === 'bag' && !out.has(e.id)).map(({ id, name }) => ({ id, name }));
 }
 
-/** The winners list's entry for a round. */
-export function winOf(round: Round): WinnersItem {
-  return { kind: 'win', round: round.n, entryId: round.winner.entryId, name: round.winner.name };
+/**
+ * The next step: of the round in progress, or the first of a new round with k = min(X, pool − 1).
+ * Call it once the current step is over. It draws the entry first and then, for an overboard step,
+ * its scene. null when nobody can be drawn.
+ */
+export function drawStep(entries: BagEntry[], state: RifaState, now: number, randomInt: RandomInt): Round | null {
+  const current = state.round && !roundOver(state.round, now) ? state.round : null;
+  const pool = poolOf(entries, current);
+  if (pool.length === 0) return null;
+  const round: Round = current ?? {
+    n: state.rounds + 1,
+    k: Math.min(state.overboard, pool.length - 1),
+    onOverboard: state.onOverboard,
+    out: [],
+    winner: null,
+  };
+  const e = pool[randomInt(pool.length)]!;
+  const startsAt = now + LEAD_MS;
+  if (round.out.length < round.k && pool.length >= 2) {
+    const scene = SCENES[randomInt(SCENES.length)]!;
+    return { ...round, out: [...round.out, { entryId: e.id, name: e.name, scene, startsAt }] };
+  }
+  return { ...round, winner: { entryId: e.id, name: e.name, startsAt } };
+}
+
+/** The winners list's entry for a round's winner. */
+export function winOf(n: number, winner: WinnerStep): WinnersItem {
+  return { kind: 'win', round: n, entryId: winner.entryId, name: winner.name };
 }
 
 /** The winners list after a reset: a mark, unless the list is empty or already ends with one. */
@@ -47,13 +52,16 @@ export function withResetMark(winners: WinnersItem[]): WinnersItem[] {
   return last === undefined || last.kind === 'reset' ? winners : [...winners, { kind: 'reset' }];
 }
 
-export function applyRound(state: RifaState, round: Round): RifaState {
-  const discarded = round.onOverboard === 'discard' ? [...state.discarded, ...round.out.map((o) => o.entryId)] : state.discarded;
+/** The state once `round`, further along than `state.round`, is saved: the marks of its new steps. */
+export function applyStep(state: RifaState, round: Round): RifaState {
+  const added = newSteps(round, progressOf(state.round));
+  const discarded = round.onOverboard === 'discard' ? [...state.discarded, ...added.out.map((o) => o.entryId)] : state.discarded;
+  const { winner } = added;
   return {
     ...state,
-    won: [...state.won, round.winner.entryId],
     discarded,
-    winners: [...state.winners, winOf(round)],
+    won: winner ? [...state.won, winner.entryId] : state.won,
+    winners: winner ? [...state.winners, winOf(round.n, winner)] : state.winners,
     rounds: round.n,
     round,
   };
@@ -69,6 +77,7 @@ export function resetBag(state: RifaState): RifaState {
   return { ...state, discarded: [], won: [], winners: withResetMark(state.winners) };
 }
 
+/** A round plays from its first step until its winner scene ends; reset and a new round wait for it. */
 export function isPlaying(state: Pick<RifaState, 'round'>, now: number): boolean {
-  return state.round !== null && now < state.round.endsAt;
+  return state.round !== null && !roundOver(state.round, now);
 }

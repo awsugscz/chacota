@@ -3,6 +3,8 @@ export type Scene = (typeof SCENES)[number];
 export const SCENE_MS: Record<Scene, number> = { retrete: 7_000, globazo: 7_000, lagarto: 7_500, micro72: 9_000 };
 export const WINNER_MS = 6_000;
 export const LEAD_MS = 1_500;
+/** The crown lands at 30 % of the winner scene (`rifa-wcrown`). */
+export const CROWN_MS = 1_800;
 export const MAX_OVERBOARD = 5;
 export const DEFAULT_OVERBOARD = 2;
 export const MIN_NAMES = 2;
@@ -34,12 +36,21 @@ export interface OutStep {
   scene: Scene;
   startsAt: number;
 }
+export interface WinnerStep {
+  entryId: string;
+  name: string;
+  startsAt: number;
+}
+/** A round as far as it went: each press of the main button draws one more step. */
 export interface Round {
   n: number;
+  /** How many go overboard this round: min(X, in the bag − 1) when it started. */
+  k: number;
   onOverboard: OnOverboard;
+  /** The overboard steps drawn so far, in order. */
   out: OutStep[];
-  winner: { entryId: string; name: string; startsAt: number };
-  endsAt: number;
+  /** The last step; null until it is drawn. */
+  winner: WinnerStep | null;
 }
 export type WinnersItem = { kind: 'win'; round: number; entryId: string; name: string } | { kind: 'reset' };
 
@@ -58,7 +69,7 @@ export interface RifaState {
 }
 
 export type RifaEvent =
-  | { type: 'rifa.round'; round: Round }
+  | { type: 'rifa.step'; round: Round }
   | { type: 'rifa.bag'; changes?: Record<string, EntryStatus>; reset?: true };
 
 export interface HostSnapshot extends Pick<RifaState, 'mode' | 'overboard' | 'onOverboard' | 'opened' | 'rounds' | 'round' | 'winners'> {
