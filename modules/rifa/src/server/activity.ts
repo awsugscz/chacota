@@ -1,5 +1,5 @@
 import { channels, LiveError, type ActivityServer, type LiveService, type Session } from '@chacota/live';
-import { applyRound, bagEntries, drawRound, isPlaying, resetBag, setStatus, type RandomInt } from '../bag';
+import { applyStep, bagEntries, drawStep, isPlaying, poolOf, resetBag, setStatus, type RandomInt } from '../bag';
 import { rifaManifest } from '../manifest';
 import {
   DEFAULT_TITLE,
@@ -16,6 +16,7 @@ import {
   type RifaState,
 } from '../model';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
+import { newSteps, progressOf, roundOver, stepDone } from '../timeline';
 import { parseConfig } from './config';
 
 type S = Session<RifaState>;
@@ -65,14 +66,17 @@ export function createRifaActivity(opts: { randomInt?: RandomInt } = {}): Activi
 
     async advance(live, s) {
       if (!s.state.opened) return live.transition(s, { state: { ...s.state, opened: true } });
-      // Nothing to do is not an error: the presenter's action only catches invalid_transition.
-      if (isPlaying(s.state, live.now())) return s;
-      const pool = (await bagOf(live, s)).filter((e) => e.status === 'bag').map(({ id, name }) => ({ id, name }));
-      const round = drawRound(pool, s.state, live.now(), randomInt);
-      if (!round) return s;
-      const updated = await live.transition(s, { state: applyRound(s.state, round) });
-      await publish(live, s.id, { type: 'rifa.round', round });
-      if (s.state.mode === 'qr') await live.addScore(s.id, round.winner.entryId, 1);
+      const now = live.now();
+      const { round } = s.state;
+      // A step still playing: nothing to do, and not an error (the presenter's action only catches
+      // invalid_transition). This is what keeps a double press from skipping a scene.
+      if (round && !roundOver(round, now) && !stepDone(round, now)) return s;
+      const next = drawStep(await bagOf(live, s), s.state, now, randomInt);
+      if (!next) return s;
+      const updated = await live.transition(s, { state: applyStep(s.state, next) });
+      await publish(live, s.id, { type: 'rifa.step', round: next });
+      const { winner } = newSteps(next, progressOf(round));
+      if (s.state.mode === 'qr' && winner) await live.addScore(s.id, winner.entryId, 1);
       return updated;
     },
 
@@ -84,8 +88,9 @@ export function createRifaActivity(opts: { randomInt?: RandomInt } = {}): Activi
       }
       const status: EntryStatus = s.state.won.includes(playerId) ? 'won' : s.state.discarded.includes(playerId) ? 'out' : 'bag';
       // After a reset the phone has no round to stay on, like a phone that saw the reset live (and
-      // the presenter's stage). A reset never happens while a round plays.
-      const afterReset = winners[winners.length - 1]?.kind === 'reset';
+      // the presenter's stage). A reset never happens while a round plays, so a round still without
+      // its winner started after it.
+      const afterReset = winners[winners.length - 1]?.kind === 'reset' && round?.winner != null;
       const player: PlayerSnapshot = { status, round: afterReset ? null : round, wins: winsOf(s.state, playerId) };
       return { ...player };
     },
@@ -133,7 +138,7 @@ export function createRifaActivity(opts: { randomInt?: RandomInt } = {}): Activi
         return { version: updated.version };
       },
 
-      // With the round and the winners, so a presenter screen whose reply beats the rifa.round event can still hide the result.
+      // With the round and the winners, so a presenter screen whose reply beats a rifa.step event can catch up.
       async bag(live, session) {
         const s = await fresh(live, session.id);
         const { rounds, round, winners, onOverboard } = s.state;
@@ -146,9 +151,13 @@ export function createRifaActivity(opts: { randomInt?: RandomInt } = {}): Activi
 
 async function setEntry(live: LiveService, id: string, entryId: string, to: 'bag' | 'out'): Promise<{ version: number }> {
   const s = await fresh(live, id);
-  const entry = (await bagOf(live, s)).find((e) => e.id === entryId);
+  const entries = await bagOf(live, s);
+  const entry = entries.find((e) => e.id === entryId);
   // Unknown ids and winners stay as they are; so does an entry already where it should be.
   if (!entry || entry.status === 'won' || entry.status === (to === 'out' ? 'out' : 'bag')) return { version: s.version };
+  // A round still waiting for its winner keeps someone to draw.
+  const { round } = s.state;
+  if (to === 'out' && round && !round.winner && poolOf(entries, round).every((e) => e.id === entryId)) return { version: s.version };
   const updated = await live.transition(s, { state: setStatus(s.state, entryId, to) });
   await publish(live, id, { type: 'rifa.bag', changes: { [entryId]: to } });
   return { version: updated.version };
