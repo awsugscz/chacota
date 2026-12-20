@@ -103,20 +103,21 @@ export const SCENE_STYLES = `
 .rifa-w-crown { animation-name: rifa-wcrown; }
 .rifa-w-after { animation-name: rifa-wafter; }
 
-/* chapuzón: HTML over the stage, sized in cqw. Every delay runs from --rifa-t0 (time since the reveal). */
+/* chapuzón: HTML over the stage, sized in cqw. Every delay runs from --rifa-t0 (time since the reveal). The
+   squash, the drops and the ripples hold their resting look (none, hidden) until their moment: forwards, not both. */
 .rifa-ch { position: relative; aspect-ratio: 4 / 3; width: 100%; overflow: hidden; container-type: inline-size; background: radial-gradient(ellipse at 50% 20%, #2b1a47, #1a0e2e 70%); }
 .rifa-ch-water { position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(180deg, rgb(56 189 248 / .92), #075985); animation: rifa-ch-fill .35s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--rifa-t0, 0ms); }
 .rifa-ch-front { z-index: 4; background: linear-gradient(180deg, rgb(14 165 233 / .55), rgb(7 89 133 / .92)); }
 .rifa-ch-wave { position: absolute; left: 0; top: -2.4cqw; width: 200%; height: 2.6cqw; background-repeat: repeat-x; background-size: 8cqw 2.6cqw; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 13'%3E%3Cpath d='M0 7 Q10 0 20 7 T40 7 V13 H0Z' fill='%2338bdf8' fill-opacity='.92'/%3E%3C/svg%3E"); animation: rifa-ch-wave 2.6s linear infinite; }
 .rifa-ch-front .rifa-ch-wave { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 13'%3E%3Cpath d='M0 7 Q10 0 20 7 T40 7 V13 H0Z' fill='%230ea5e9' fill-opacity='.55'/%3E%3C/svg%3E"); animation-direction: reverse; }
 .rifa-ch-name { position: absolute; left: 0; right: 0; z-index: 3; top: calc(62% - var(--fs) * (var(--lines) - 1 + .74)); text-align: center; white-space: nowrap; font: 800 var(--fs) / 1 var(--font-display, var(--font-bricolage, sans-serif)); animation: rifa-ch-fall .5s cubic-bezier(.55, 0, 1, .45) both; animation-delay: var(--rifa-t0, 0ms); }
-.rifa-ch-sq { display: inline-block; transform-origin: 50% 100%; animation: rifa-ch-squash .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.5s + var(--rifa-t0, 0ms)); }
+.rifa-ch-sq { display: inline-block; transform-origin: 50% 100%; animation: rifa-ch-squash .32s cubic-bezier(.2, .8, .2, 1) forwards; animation-delay: calc(.5s + var(--rifa-t0, 0ms)); }
 .rifa-ch-bob { display: inline-block; animation: rifa-ch-bob 3.2s ease-in-out infinite; animation-delay: calc(1.2s + var(--rifa-t0, 0ms)); }
 .rifa-ch-txt { color: #fbf8ff; text-shadow: 0 .05em 0 #0c4a6e, 0 0 .2em rgb(56 189 248 / .9); }
 .rifa-ch-stamp { position: absolute; top: 8%; left: 50%; z-index: 5; padding: .1em .55em .14em; border: .07em solid #fbf8ff; border-radius: .28em; background: #d63a72; color: #fbf8ff; box-shadow: 0 .12em 0 #8f1f4a; white-space: nowrap; font: 800 7.5cqw var(--font-display, var(--font-bricolage, sans-serif)); transform: translateX(-50%) rotate(-6deg); animation: rifa-ch-stamp .45s cubic-bezier(.175, .885, .32, 1.275) both; animation-delay: calc(.7s + var(--rifa-t0, 0ms)); }
 .rifa-ch-splash { position: absolute; left: 50%; top: 62%; z-index: 5; width: 0; height: 0; }
-.rifa-ch-dot { position: absolute; width: 1.6cqw; height: 1.6cqw; margin: -.8cqw; border-radius: 50%; background: #bae6fd; opacity: 0; animation: rifa-ch-burst .9s cubic-bezier(.2, .8, .4, 1) both; animation-delay: calc(.48s + var(--rifa-t0, 0ms)); }
-.rifa-ch-ripple { position: absolute; left: 50%; top: 62%; z-index: 5; width: 60cqw; height: 7cqw; margin: -3.5cqw 0 0 -30cqw; border: .5cqw solid #e0f2fe; border-radius: 50%; opacity: 0; animation: rifa-ch-ripple 1.1s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.5s + var(--rifa-t0, 0ms)); }
+.rifa-ch-dot { position: absolute; width: 1.6cqw; height: 1.6cqw; margin: -.8cqw; border-radius: 50%; background: #bae6fd; opacity: 0; animation: rifa-ch-burst .9s cubic-bezier(.2, .8, .4, 1) forwards; animation-delay: calc(.48s + var(--rifa-t0, 0ms)); }
+.rifa-ch-ripple { position: absolute; left: 50%; top: 62%; z-index: 5; width: 60cqw; height: 7cqw; margin: -3.5cqw 0 0 -30cqw; border: .5cqw solid #e0f2fe; border-radius: 50%; opacity: 0; animation: rifa-ch-ripple 1.1s cubic-bezier(.2, .8, .2, 1) forwards; animation-delay: calc(.5s + var(--rifa-t0, 0ms)); }
 .rifa-ch-r2 { animation-delay: calc(.72s + var(--rifa-t0, 0ms)); }
 .rifa-ch-count { position: absolute; left: 50%; bottom: 5%; z-index: 6; padding: .6cqw 2.6cqw; border-radius: 999px; background: rgb(26 14 46 / .72); color: #e0f2fe; white-space: nowrap; font-size: 3.4cqw; font-weight: 700; transform: translateX(-50%); animation: rifa-ch-fade .4s ease-out both; animation-delay: calc(.9s + var(--rifa-t0, 0ms)); }
 @keyframes rifa-ch-fill { from { transform: translateY(100%); } to { transform: translateY(0); } }
