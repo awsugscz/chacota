@@ -1,6 +1,5 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
 import { createContext, useContext, useId, useMemo, type CSSProperties, type ReactNode } from 'react';
 
 /** Builds the id of a def inside one stage, so two players on a page never share ids. */
@@ -48,21 +47,6 @@ export function at(fraction: number): CSSProperties {
  */
 export function loop(animation: string, extra?: Record<string, string>): CSSProperties {
   return { ...extra, animation: `${animation} backwards` } as CSSProperties;
-}
-
-/** The "¡Al agua!" banner that closes every scene; `still` shows it without the pop. */
-export function AlAgua({ still = false }: { still?: boolean }) {
-  const t = useTranslations('rifa.scenes');
-  return (
-    <g transform="translate(200 40)">
-      <g className={still ? undefined : 'rifa-a rifa-cap'}>
-        <rect x={-80} y={-24} width={160} height={44} rx={12} fill="#d63a72" />
-        <text y={10} textAnchor="middle" fontSize={26} fill="#fbf8ff">
-          {t('alAgua')}
-        </text>
-      </g>
-    </g>
-  );
 }
 
 /** A few night stars; `twinkle` makes them blink. */

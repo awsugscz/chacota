@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { NameTag } from './duende';
-import { AlAgua, at, loop, Stage, useSvgIds, vars } from './stage';
+import { at, loop, Stage, useSvgIds, vars } from './stage';
 
 const BUBBLES: [number, number, number][] = [
   [-14, 5, 0.79],
@@ -68,7 +68,6 @@ export function RetreteScene({ name }: { name: string }) {
           />
         ))}
       </g>
-      <AlAgua />
     </Stage>
   );
 }

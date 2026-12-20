@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Duende, DuendeDefs } from './duende';
-import { AlAgua, at, loop, Stage, useSvgIds, vars } from './stage';
+import { at, loop, Stage, useSvgIds, vars } from './stage';
 
 /** Rain streaks under the cloud: [x, period, delay]. */
 const RAIN: [number, string, string][] = [
@@ -150,7 +150,6 @@ export function Micro72Scene({ name }: { name: string }) {
           <circle key={dx} className="rifa-a rifa-splash" r={r} style={{ ...vars({ '--dx': `${dx}px`, '--dy': `${dy}px` }), ...at(f) }} />
         ))}
       </g>
-      <AlAgua />
     </Stage>
   );
 }

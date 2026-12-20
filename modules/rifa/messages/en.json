@@ -61,7 +61,7 @@
     "final": "{count, plural, one {You won round {rounds}} other {You won rounds {rounds}}}"
   },
   "scenes": {
-    "alAgua": "Overboard!",
+    "chapuzon": { "stamp": "OVERBOARD!", "count": "💧 Overboard · {n} of {total}" },
     "carnavalito": "Carnavalito",
     "stop": "BUS STOP",
     "para72": "Stop, 72!",
@@ -74,6 +74,7 @@
       "lagarto": "A caiman grabs {name}'s imp and drags it into the river; the hat and the sign float up",
       "micro72": "{name}'s imp waits for bus 72, gets soaked by a downpour, and the bus drives past without stopping",
       "reduced": "{name}'s sign falls into the water and gets soaked",
+      "chapuzon": "{name} falls into the water and floats",
       "winner": "{name} wins: their name in neon, a crown, and an imp with a bag of candy"
     }
   }

@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Duende, DuendeDefs, DuendeHat, NameTag } from './duende';
-import { AlAgua, at, loop, Stage, useSvgIds, vars } from './stage';
+import { at, loop, Stage, useSvgIds, vars } from './stage';
 
 const INK = '#1e293b';
 const WAVE = `M212 256 q10 -5 20 0${' t20 0'.repeat(19)}`;
@@ -96,7 +96,6 @@ export function LagartoScene({ name }: { name: string }) {
         <circle className="rifa-a rifa-rise" r="5" fill="none" stroke="#e0f2fe" strokeWidth="2" style={{ ...vars({ '--x': '-10px' }), ...at(0.6) }} />
         <circle className="rifa-a rifa-rise" r="4" fill="none" stroke="#e0f2fe" strokeWidth="2" style={{ ...vars({ '--x': '8px' }), ...at(0.64) }} />
       </g>
-      <AlAgua />
     </Stage>
   );
 }

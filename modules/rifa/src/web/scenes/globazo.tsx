@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Duende, DuendeDefs, DuendeHat, NameTag, SignStrings } from './duende';
-import { AlAgua, at, loop, Stage, Stars, useSvgIds, vars, type SvgIds } from './stage';
+import { at, loop, Stage, Stars, useSvgIds, vars, type SvgIds } from './stage';
 
 const GREEN = '#0b8048';
 const WHITE = '#fbf8ff';
@@ -161,7 +161,6 @@ export function GlobazoScene({ name }: { name: string }) {
           <circle key={`${dx}-${f}`} className="rifa-a rifa-splash" r={r} style={{ ...vars({ '--dx': `${dx}px`, '--dy': `${dy}px` }), ...at(f) }} />
         ))}
       </g>
-      <AlAgua />
     </Stage>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Duende, DuendeDefs, DuendeHat, NameTag } from './duende';
-import { AlAgua, Stage, Stars, useSvgIds } from './stage';
+import { Stage, Stars, useSvgIds } from './stage';
 
 const STARS: [number, number, number, string, string][] = [
   [40, 30, 1.6, '', ''],
@@ -44,9 +44,6 @@ export function ReducedOutScene({ name }: { name: string }) {
       </g>
       <rect x="0" y="266" width="400" height="34" fill="#0369a1" opacity=".93" />
       <path d="M0 266 q10 -5 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0" fill="none" stroke="#7dd3fc" strokeWidth="2.5" opacity=".8" />
-      <g className="rifa-a rifa-r-after">
-        <AlAgua still />
-      </g>
     </Stage>
   );
 }

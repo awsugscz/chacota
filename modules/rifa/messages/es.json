@@ -61,7 +61,7 @@
     "final": "{count, plural, one {Ganaste en la ronda {rounds}} other {Ganaste en las rondas {rounds}}}"
   },
   "scenes": {
-    "alAgua": "¡Al agua!",
+    "chapuzon": { "stamp": "¡AL AGUA!", "count": "💧 Al agua · {n} de {total}" },
     "carnavalito": "Carnavalito",
     "stop": "PARADA",
     "para72": "¡Pará, 72!",
@@ -74,6 +74,7 @@
       "lagarto": "Un lagarto atrapa al duende de {name} y lo jala al río; flotan el sombrero y el cartel",
       "micro72": "El duende de {name} espera el micro 72, lo moja un diluvio y el micro pasa sin levantarlo",
       "reduced": "El cartel de {name} cae al agua y se moja",
+      "chapuzon": "{name} cae al agua y queda flotando",
       "winner": "{name} gana: su nombre en neón, una corona y un duende con una bolsa de dulces"
     }
   }

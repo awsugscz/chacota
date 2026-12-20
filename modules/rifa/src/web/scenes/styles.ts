@@ -21,14 +21,12 @@ export const SCENE_STYLES = `
 @keyframes rifa-bob { 50% { transform: translateY(-8px); } }
 @keyframes rifa-twinkle { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 @keyframes rifa-flag { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
-@keyframes rifa-cap { 0%, 84% { transform: scale(0); opacity: 0; } 88% { transform: scale(1.15); opacity: 1; } 91%, 97% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
 @keyframes rifa-splash { 0% { transform: translate(0, 0) scale(1); opacity: 0; } 1% { opacity: 1; } 11%, 100% { transform: translate(var(--dx), var(--dy)) scale(.3); opacity: 0; } }
 @keyframes rifa-ripple { 0% { transform: scale(.2); opacity: 0; } 2% { opacity: .9; } 22%, 100% { transform: scale(1.7); opacity: 0; } }
 @keyframes rifa-rise { 0% { transform: translate(var(--x), 0); opacity: 0; } 2% { opacity: .9; } 16%, 100% { transform: translate(var(--x), -70px); opacity: 0; } }
 @keyframes rifa-rain { to { stroke-dashoffset: -48; } }
 @keyframes rifa-wave { to { transform: translateX(-200px); } }
 @keyframes rifa-drip { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(60px); opacity: 0; } }
-.rifa-cap { animation-name: rifa-cap; }
 .rifa-splash { animation-name: rifa-splash; }
 .rifa-ripple { animation-name: rifa-ripple; }
 .rifa-rise { animation-name: rifa-rise; }
@@ -105,6 +103,32 @@ export const SCENE_STYLES = `
 .rifa-w-crown { animation-name: rifa-wcrown; }
 .rifa-w-after { animation-name: rifa-wafter; }
 
+/* chapuzón: HTML over the stage, sized in cqw. Every delay runs from --rifa-t0 (time since the reveal). */
+.rifa-ch { position: relative; aspect-ratio: 4 / 3; width: 100%; overflow: hidden; container-type: inline-size; background: radial-gradient(ellipse at 50% 20%, #2b1a47, #1a0e2e 70%); }
+.rifa-ch-water { position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(180deg, rgb(56 189 248 / .92), #075985); animation: rifa-ch-fill .35s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--rifa-t0, 0ms); }
+.rifa-ch-front { z-index: 4; background: linear-gradient(180deg, rgb(14 165 233 / .55), rgb(7 89 133 / .92)); }
+.rifa-ch-wave { position: absolute; left: 0; top: -2.4cqw; width: 200%; height: 2.6cqw; background-repeat: repeat-x; background-size: 8cqw 2.6cqw; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 13'%3E%3Cpath d='M0 7 Q10 0 20 7 T40 7 V13 H0Z' fill='%2338bdf8' fill-opacity='.92'/%3E%3C/svg%3E"); animation: rifa-ch-wave 2.6s linear infinite; }
+.rifa-ch-front .rifa-ch-wave { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 13'%3E%3Cpath d='M0 7 Q10 0 20 7 T40 7 V13 H0Z' fill='%230ea5e9' fill-opacity='.55'/%3E%3C/svg%3E"); animation-direction: reverse; }
+.rifa-ch-name { position: absolute; left: 0; right: 0; z-index: 3; top: calc(62% - var(--fs) * (var(--lines) - 1 + .74)); text-align: center; white-space: nowrap; font: 800 var(--fs) / 1 var(--font-display, var(--font-bricolage, sans-serif)); animation: rifa-ch-fall .5s cubic-bezier(.55, 0, 1, .45) both; animation-delay: var(--rifa-t0, 0ms); }
+.rifa-ch-sq { display: inline-block; transform-origin: 50% 100%; animation: rifa-ch-squash .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.5s + var(--rifa-t0, 0ms)); }
+.rifa-ch-bob { display: inline-block; animation: rifa-ch-bob 3.2s ease-in-out infinite; animation-delay: calc(1.2s + var(--rifa-t0, 0ms)); }
+.rifa-ch-txt { color: #fbf8ff; text-shadow: 0 .05em 0 #0c4a6e, 0 0 .2em rgb(56 189 248 / .9); }
+.rifa-ch-stamp { position: absolute; top: 8%; left: 50%; z-index: 5; padding: .1em .55em .14em; border: .07em solid #fbf8ff; border-radius: .28em; background: #d63a72; color: #fbf8ff; box-shadow: 0 .12em 0 #8f1f4a; white-space: nowrap; font: 800 7.5cqw var(--font-display, var(--font-bricolage, sans-serif)); transform: translateX(-50%) rotate(-6deg); animation: rifa-ch-stamp .45s cubic-bezier(.175, .885, .32, 1.275) both; animation-delay: calc(.7s + var(--rifa-t0, 0ms)); }
+.rifa-ch-splash { position: absolute; left: 50%; top: 62%; z-index: 5; width: 0; height: 0; }
+.rifa-ch-dot { position: absolute; width: 1.6cqw; height: 1.6cqw; margin: -.8cqw; border-radius: 50%; background: #bae6fd; opacity: 0; animation: rifa-ch-burst .9s cubic-bezier(.2, .8, .4, 1) both; animation-delay: calc(.48s + var(--rifa-t0, 0ms)); }
+.rifa-ch-ripple { position: absolute; left: 50%; top: 62%; z-index: 5; width: 60cqw; height: 7cqw; margin: -3.5cqw 0 0 -30cqw; border: .5cqw solid #e0f2fe; border-radius: 50%; opacity: 0; animation: rifa-ch-ripple 1.1s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.5s + var(--rifa-t0, 0ms)); }
+.rifa-ch-r2 { animation-delay: calc(.72s + var(--rifa-t0, 0ms)); }
+.rifa-ch-count { position: absolute; left: 50%; bottom: 5%; z-index: 6; padding: .6cqw 2.6cqw; border-radius: 999px; background: rgb(26 14 46 / .72); color: #e0f2fe; white-space: nowrap; font-size: 3.4cqw; font-weight: 700; transform: translateX(-50%); animation: rifa-ch-fade .4s ease-out both; animation-delay: calc(.9s + var(--rifa-t0, 0ms)); }
+@keyframes rifa-ch-fill { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes rifa-ch-wave { from { transform: translateX(0); } to { transform: translateX(-8cqw); } }
+@keyframes rifa-ch-fall { from { transform: translateY(-140cqw); } to { transform: translateY(0); } }
+@keyframes rifa-ch-squash { 0% { transform: scale(1.1, .82); } 60% { transform: scale(.97, 1.05); } 100% { transform: scale(1, 1); } }
+@keyframes rifa-ch-bob { 0%, 100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-4%) rotate(1deg); } }
+@keyframes rifa-ch-stamp { 0% { opacity: 0; transform: translateX(-50%) rotate(-16deg) scale(2.2); } 70% { opacity: 1; } 100% { opacity: 1; transform: translateX(-50%) rotate(-6deg) scale(1); } }
+@keyframes rifa-ch-burst { 0% { opacity: 1; transform: translate(0, 0) scale(.4); } 55% { opacity: 1; transform: translate(calc(var(--dx) * .8), var(--dy)) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) * .2 + 6cqw)) scale(.7); } }
+@keyframes rifa-ch-ripple { 0% { opacity: .9; transform: scale(.15); } 100% { opacity: 0; transform: scale(1.25); } }
+@keyframes rifa-ch-fade { from { opacity: 0; } to { opacity: 1; } }
+
 /* Low motion: two still frames, hard cuts instead of movement. */
 @keyframes rifa-r-before { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
 @keyframes rifa-r-after { 0%, 49.9% { opacity: 0; } 50%, 100% { opacity: 1; } }
@@ -124,5 +148,8 @@ export const SCENE_STYLES = `
   .rifa-stage .rifa-w-spot, .rifa-stage .rifa-w-neon { animation-name: rifa-r-name; }
   .rifa-stage .rifa-w-crown, .rifa-stage .rifa-w-after { animation-name: rifa-r-crown; }
   .rifa-stage .rifa-w-fly { display: none; }
+  /* The chapuzón stands still, already sunk, with its stamp. */
+  .rifa-ch, .rifa-ch * { animation: none !important; }
+  .rifa-ch-dot, .rifa-ch-ripple { display: none; }
 }
 `;

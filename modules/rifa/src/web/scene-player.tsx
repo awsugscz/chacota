@@ -4,7 +4,8 @@ import type { Clock } from '@chacota/live/web';
 import { useTranslations } from 'next-intl';
 import { useEffect, useReducer, useState, type ComponentType } from 'react';
 import { SCENE_MS, WINNER_MS, type Round, type Scene } from '../model';
-import { stepAt, type Step } from '../timeline';
+import { nextBoundary, stepAt, type Step } from '../timeline';
+import { ChapuzonScene } from './scenes/chapuzon';
 import { GlobazoScene } from './scenes/globazo';
 import { LagartoScene } from './scenes/lagarto';
 import { Micro72Scene } from './scenes/micro72';
@@ -29,14 +30,8 @@ const IDLE_STARS: [number, number, number, string, string][] = [
   [370, 70, 1.8, '2.6s', '1.1s'],
 ];
 
-/** Start times of every step, then the end of the round. */
-function boundaries(round: Round): number[] {
-  return [...round.out.map((o) => o.startsAt), round.winner.startsAt, round.endsAt];
-}
-
 function stepKey(round: Round, step: Step): string {
-  const base = `${round.winner.startsAt}`;
-  return step.kind === 'out' ? `${base}:out:${step.index}` : `${base}:${step.kind}`;
+  return `${round.n}:${step.kind}:${'index' in step ? step.index : ''}`;
 }
 
 function IdleStage() {
@@ -57,7 +52,7 @@ function StepView({ round, step }: { round: Round; step: Step }) {
   if (step.kind === 'done') {
     return (
       <div className="rifa-still">
-        <WinnerScene name={round.winner.name} />
+        <WinnerScene name={round.winner!.name} />
       </div>
     );
   }
@@ -65,11 +60,18 @@ function StepView({ round, step }: { round: Round; step: Step }) {
   if (step.kind === 'winner') {
     return (
       <div style={timing(WINNER_MS)}>
-        <WinnerScene name={round.winner.name} />
+        <WinnerScene name={round.winner!.name} />
       </div>
     );
   }
   const out = round.out[step.index]!;
+  if (step.kind === 'splash') {
+    return (
+      <div style={vars({ '--rifa-t0': `${-t0}ms` })}>
+        <ChapuzonScene name={out.name} n={step.index + 1} total={round.k} />
+      </div>
+    );
+  }
   const View = SCENE_VIEWS[out.scene];
   return (
     <div style={timing(SCENE_MS[out.scene])}>
@@ -84,8 +86,9 @@ function StepView({ round, step }: { round: Round; step: Step }) {
 }
 
 /**
- * Plays a round in sync with the server clock: each "al agua" scene in turn, then the winner,
- * then the winner standing still. Re-renders only at step boundaries.
+ * Plays a round in sync with the server clock, as far as it was drawn: each "al agua" scene and
+ * then its chapuzón, which stays until the next step starts; then the winner, and the winner
+ * standing still. Re-renders only at step boundaries.
  */
 export function ScenePlayer({ round, clock, compact = false }: { round: Round; clock: Clock; compact?: boolean }) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -101,7 +104,7 @@ export function ScenePlayer({ round, clock, compact = false }: { round: Round; c
   useEffect(() => {
     if (!mounted) return;
     const now = clock.now();
-    const next = boundaries(round).find((b) => b > now);
+    const next = nextBoundary(round, now);
     if (next === undefined) return;
     // A little past the boundary, so the next render lands inside the new step.
     const timer = setTimeout(rerender, next - now + 20);
