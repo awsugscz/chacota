@@ -6,8 +6,12 @@ import { useSyncExternalStore } from 'react';
 const KEY = 'chacota.rifa.sound';
 const listeners = new Set<() => void>();
 
-/** On unless this browser turned it off; on when storage can't be read (private mode, blocked site data). */
+/** This screen's choice when the browser would not keep it (storage blocked or full). */
+let unsaved: boolean | undefined;
+
+/** On unless this browser (or, when storage fails, this screen) turned it off. */
 export function soundOn(): boolean {
+  if (unsaved !== undefined) return unsaved;
   try {
     return window.localStorage.getItem(KEY) !== 'off';
   } catch {
@@ -18,8 +22,10 @@ export function soundOn(): boolean {
 export function setSoundOn(on: boolean): void {
   try {
     window.localStorage.setItem(KEY, on ? 'on' : 'off');
+    unsaved = undefined;
   } catch {
-    // Not remembered; the screen still follows the press below.
+    // Not remembered, but this screen still follows the press.
+    unsaved = on;
   }
   for (const l of listeners) l();
 }
