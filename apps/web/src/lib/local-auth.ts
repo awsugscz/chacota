@@ -71,18 +71,30 @@ export function clearAuthCookies(
   for (const { name } of store.getAll()) if (name.startsWith(p)) store.delete(name);
 }
 
-type Verifier = { verify(token: string): Promise<Record<string, unknown>>; cacheJwks(jwks: Jwks): void };
+type Verifier = { verify(token: string): Promise<Record<string, unknown>>; cacheJwks(jwks: Jwks, issuer: string): void };
 const verifiers = new Map<string, Verifier>();
 
-function createVerifier(issuer: string, clientId: string): Verifier {
-  return JwtRsaVerifier.create({
-    issuer,
-    audience: clientId,
-    jwksUri: `${issuer}/.well-known/jwks.json`,
-    customJwtCheck: ({ payload }) => {
-      if (payload.token_use !== 'id') throw new Error('Not an id token');
-    },
-  }) as unknown as Verifier;
+/**
+ * The issuers the emulator signs its pool's tokens with: its own endpoint (up to 1.0.1324), or
+ * Cognito's (since 1.0.1340, 2026-12-20). Either way the keys come from the emulator, so only
+ * tokens it signed pass.
+ */
+function issuersOf(endpoint: string, userPoolId: string): string[] {
+  const region = userPoolId.split('_')[0];
+  return [`${endpoint}/${userPoolId}`, `https://cognito-idp.${region}.amazonaws.com/${userPoolId}`];
+}
+
+function createVerifier(issuers: string[], jwksUri: string, clientId: string): Verifier {
+  return JwtRsaVerifier.create(
+    issuers.map((issuer) => ({
+      issuer,
+      audience: clientId,
+      jwksUri,
+      customJwtCheck: ({ payload }: { payload: Record<string, unknown> }) => {
+        if (payload.token_use !== 'id') throw new Error('Not an id token');
+      },
+    })),
+  ) as unknown as Verifier;
 }
 
 /** Verified claims of an id token issued by the emulator's pool, or null. */
@@ -90,14 +102,15 @@ export async function verifyLocalIdToken(
   token: string,
   opts: { endpoint: string; userPoolId: string; clientId: string; jwks?: object },
 ): Promise<Record<string, unknown> | null> {
-  const issuer = `${opts.endpoint}/${opts.userPoolId}`;
+  const issuers = issuersOf(opts.endpoint, opts.userPoolId);
+  const jwksUri = `${opts.endpoint}/${opts.userPoolId}/.well-known/jwks.json`;
   let verifier: Verifier;
   if (opts.jwks) {
-    verifier = createVerifier(issuer, opts.clientId);
-    verifier.cacheJwks(opts.jwks as Jwks);
+    verifier = createVerifier(issuers, jwksUri, opts.clientId);
+    for (const issuer of issuers) verifier.cacheJwks(opts.jwks as Jwks, issuer);
   } else {
-    const key = `${issuer}|${opts.clientId}`;
-    verifier = verifiers.get(key) ?? createVerifier(issuer, opts.clientId);
+    const key = `${jwksUri}|${opts.clientId}`;
+    verifier = verifiers.get(key) ?? createVerifier(issuers, jwksUri, opts.clientId);
     verifiers.set(key, verifier);
   }
   try {

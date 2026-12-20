@@ -108,4 +108,12 @@ describe('verifyLocalIdToken', () => {
     expect(await verifyLocalIdToken(sign(base, other, 'k2'), opts)).toBeNull();
     expect(await verifyLocalIdToken(sign({ ...base, iss: 'https://evil.example.com/us-east-1_p' }, privateKey, 'k1'), opts)).toBeNull();
   });
+
+  // Emulator releases since 1.0.1340 (2026-12-20) sign with Cognito's own issuer instead of the endpoint's.
+  it('accepts the Cognito-style issuer of newer emulator releases, still only with the emulator keys', async () => {
+    const cognitoIss = 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_p';
+    expect((await verifyLocalIdToken(sign({ ...base, iss: cognitoIss }, privateKey, 'k1'), opts))?.sub).toBe('u1');
+    expect(await verifyLocalIdToken(sign({ ...base, iss: cognitoIss }, other, 'k2'), opts)).toBeNull();
+    expect(await verifyLocalIdToken(sign({ ...base, iss: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_other' }, privateKey, 'k1'), opts)).toBeNull();
+  });
 });
