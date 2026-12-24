@@ -37,7 +37,9 @@ export default async function LocaleLayout({
 
   return (
     <html lang={locale} className={`${inter.variable} ${bricolage.variable}`}>
-      <body className="min-h-dvh antialiased">
+      {/* Browser extensions tag <body> before React hydrates (ColorZilla adds cz-shortcut-listen).
+          This only skips <body>'s own attributes; mismatches inside the app still warn. */}
+      <body className="min-h-dvh antialiased" suppressHydrationWarning>
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>
     </html>

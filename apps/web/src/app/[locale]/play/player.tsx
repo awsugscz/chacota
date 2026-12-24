@@ -35,7 +35,7 @@ type Screen =
   | { kind: 'lobby' }
   /** `key` remounts the activity screen whenever it starts from a new snapshot. */
   | { kind: 'running'; snapshot: Record<string, unknown>; key: number }
-  | { kind: 'ended'; rank?: number };
+  | { kind: 'ended'; rank?: number; final?: Record<string, unknown> };
 
 interface Snapshot {
   session: { status: 'lobby' | 'running' | 'ended'; module: string };
@@ -113,7 +113,13 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
   const t = useTranslations('play');
   const clock = useServerClock();
   const [hub] = useState(createEventHub);
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSessionState] = useState<Session | null>(null);
+  // A /state reply checks it on arrival: once the player left, it belongs to nobody.
+  const sessionNow = useRef<Session | null>(null);
+  const setSession = useCallback((next: Session | null) => {
+    sessionNow.current = next;
+    setSessionState(next);
+  }, []);
   const [screen, setScreenState] = useState<Screen>({ kind: 'join' });
   // The realtime listener reads the current screen without resubscribing.
   const screenNow = useRef<Screen>(screen);
@@ -124,7 +130,10 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
   const [score, setScore] = useState(0);
   const [lastNickname, setLastNickname] = useState('');
 
-  /** Loads the current state. False when the API could not answer for now (network, 429, 5xx). */
+  /**
+   * Loads the current state. False when the API could not answer for now (network, 429, 5xx).
+   * True, changing nothing, when the player left this session while it was loading.
+   */
   const resync = useCallback(
     async (s: Session): Promise<boolean> => {
       const res = await fetch(`${apiUrl}/state`, {
@@ -132,6 +141,7 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
         // A slow network can leave the request hanging: give up and let the caller retry.
         signal: AbortSignal.timeout(STATE_TIMEOUT_MS),
       }).catch(() => null);
+      if (sessionNow.current !== s) return true;
       if (!res) return false;
       if (!res.ok) {
         if (!shouldForgetSession(res.status)) return false;
@@ -141,15 +151,16 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
         return true;
       }
       const snap = (await res.json()) as Snapshot;
+      if (sessionNow.current !== s) return true;
       clock.sync(snap.serverNow);
       if (snap.player) setScore(snap.player.score);
       hub.reset();
       if (snap.session.status === 'lobby') setScreen({ kind: 'lobby' });
-      else if (snap.session.status === 'ended') setScreen({ kind: 'ended' });
+      else if (snap.session.status === 'ended') setScreen({ kind: 'ended', final: snap.module });
       else setScreen({ kind: 'running', snapshot: snap.module, key: Date.now() });
       return true;
     },
-    [apiUrl, clock, hub, setScreen],
+    [apiUrl, clock, hub, setScreen, setSession],
   );
 
   // Resume a previous session (same PIN, or no PIN in the link).
@@ -177,7 +188,7 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [initialPin, resync, setScreen]);
+  }, [initialPin, resync, setScreen, setSession]);
 
   const onEvent = useCallback(
     (event: LiveEvent) => {
@@ -188,7 +199,17 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
       if (e.type === 'ended') {
         const mine = e.ranks[session.playerId];
         if (mine) setScore(mine.score);
-        setScreen({ kind: 'ended', rank: mine?.rank });
+        const ended: Screen = { kind: 'ended', rank: mine?.rank };
+        setScreen(ended);
+        // The activity's own final data comes with the state. Retry while it fails, unless the
+        // screen moved on (resync succeeded, or the player left).
+        if (activityWebs[session.module]?.PlayFinal) {
+          void (async () => {
+            for (let n = 0; screenNow.current === ended && !(await resync(session)); n++) {
+              await new Promise((resolve) => setTimeout(resolve, resumeRetryDelay(n)));
+            }
+          })();
+        }
         return;
       }
       const current = screenNow.current.kind;
@@ -199,7 +220,7 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
       }
       if (step.deliver) hub.emit(event);
     },
-    [session, clock, hub, setScreen],
+    [session, clock, hub, setScreen, resync],
   );
   const { connected } = useRealtime(realtime, session ? [channels.public(session.sessionId)] : [], onEvent, () => session && resync(session));
 
@@ -236,6 +257,7 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
   }
 
   const Play = session ? activityWebs[session.module]?.Play : undefined;
+  const PlayFinal = session ? activityWebs[session.module]?.PlayFinal : undefined;
 
   return (
     <div className="flex min-h-svh flex-col bg-noche px-4 pb-6 pt-4">
@@ -296,7 +318,11 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
         {screen.kind === 'ended' && (
           <Centered>
             <p className="font-display text-4xl font-extrabold">{t('thanks')}</p>
-            {screen.rank && <p className="text-2xl">{t('finalRank', { rank: screen.rank })}</p>}
+            {PlayFinal && session ? (
+              <PlayFinal snapshot={screen.final ?? {}} playerId={session.playerId} />
+            ) : (
+              screen.rank && <p className="text-2xl">{t('finalRank', { rank: screen.rank })}</p>
+            )}
             {session && (
               <div className="mt-4 flex flex-col items-center gap-1 rounded-2xl border border-noche-3 bg-noche-2 px-6 py-4">
                 <span className="text-sm text-niebla">{t('yourCode')}</span>

@@ -104,7 +104,7 @@ export class LiveService {
     content: unknown;
   }): Promise<Session> {
     const activity = this.requireActivity(input.module);
-    const { title, state, maxPlayers } = activity.prepare(input.content);
+    const { title, state, maxPlayers, phones } = activity.prepare(input.content);
 
     for (let attempt = 0; attempt < 10; attempt++) {
       const session: Session = {
@@ -117,10 +117,11 @@ export class LiveService {
         orgName: input.orgName,
         primaryColor: input.primaryColor,
         logoKey: input.logoKey,
-        status: 'lobby',
+        status: phones === false ? 'running' : 'lobby',
         version: 1,
         playerCount: 0,
         ...(maxPlayers !== undefined ? { maxPlayers } : {}),
+        ...(phones === false ? { phones } : {}),
         createdAt: new Date(this.now()).toISOString(),
         state,
       };
@@ -141,7 +142,7 @@ export class LiveService {
               {
                 Put: {
                   TableName: this.db.tableName,
-                  Item: { ...k.session(session.id), ...session, gsi1pk: k.orgSessions(session.orgId), gsi1sk: session.createdAt },
+                  Item: { ...k.session(session.id), ...session, gsi1pk: k.orgSessions(session.orgId), gsi1sk: session.createdAt, ...(phones === false ? { ttl: this.ttl() } : {}) },
                 },
               },
             ],
@@ -194,28 +195,48 @@ export class LiveService {
 
   /**
    * Updates the session only if nobody else changed it since it was read: guards against double
-   * clicks and two presenters racing each other.
+   * clicks and two presenters racing each other. `scores` adds points to players in the same write,
+   * so a step that gives points can't be saved without them, or the reverse.
    */
   async transition<TState>(
     session: Session<TState>,
     changes: { status?: SessionStatus; state?: TState; endedAt?: string },
+    opts: { scores?: Record<string, number> } = {},
   ): Promise<Session<TState>> {
     const entries = Object.entries(changes).filter(([, v]) => v !== undefined);
     const names = Object.fromEntries(entries.map(([key], i) => [`#f${i}`, key]));
     const values = Object.fromEntries(entries.map(([, v], i) => [`:v${i}`, v]));
+    const update = {
+      TableName: this.db.tableName,
+      Key: k.session(session.id),
+      ConditionExpression: '#version = :version',
+      UpdateExpression: `SET ${[...entries.map((_, i) => `#f${i} = :v${i}`), '#version = #version + :one'].join(', ')}`,
+      ExpressionAttributeNames: { ...names, '#version': 'version' },
+      ExpressionAttributeValues: { ...values, ':version': session.version, ':one': 1 },
+    };
+    const scores = Object.entries(opts.scores ?? {});
     try {
-      const { Attributes } = await this.db.doc.send(
-        new UpdateCommand({
-          TableName: this.db.tableName,
-          Key: k.session(session.id),
-          ConditionExpression: '#version = :version',
-          UpdateExpression: `SET ${[...entries.map((_, i) => `#f${i} = :v${i}`), '#version = #version + :one'].join(', ')}`,
-          ExpressionAttributeNames: { ...names, '#version': 'version' },
-          ExpressionAttributeValues: { ...values, ':version': session.version, ':one': 1 },
-          ReturnValues: 'ALL_NEW',
+      if (scores.length === 0) {
+        const { Attributes } = await this.db.doc.send(new UpdateCommand({ ...update, ReturnValues: 'ALL_NEW' }));
+        return strip<Session<TState>>(Attributes!);
+      }
+      await this.db.doc.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            { Update: update },
+            ...scores.map(([playerId, points]) => ({
+              Update: {
+                TableName: this.db.tableName,
+                Key: k.player(session.id, playerId),
+                UpdateExpression: 'ADD score :points',
+                ExpressionAttributeValues: { ':points': points },
+              },
+            })),
+          ],
         }),
       );
-      return strip<Session<TState>>(Attributes!);
+      // A transaction returns nothing; the version check means the session was this one.
+      return { ...session, ...(Object.fromEntries(entries) as Partial<Session<TState>>), version: session.version + 1 };
     } catch (error) {
       if (isConditionalCheckFailure(error)) throw new LiveError('invalid_transition');
       throw error;
@@ -252,6 +273,7 @@ export class LiveService {
     const sessionId = await this.findSessionIdByPin(pin);
     const session = sessionId && (await this.getSession(sessionId));
     if (!session) throw new LiveError('session_not_found');
+    if (session.phones === false) throw new LiveError('session_not_found');
     if (session.status === 'ended') throw new LiveError('session_ended');
 
     // Reserve the place first, with a plain atomic ADD: hundreds of players join at once, and
@@ -387,7 +409,11 @@ export class LiveService {
         version: session.version,
       },
       player: player && { id: player.id, nickname: player.nickname, score: player.score },
-      module: activity && session.status !== 'ended' ? await activity.snapshot(this, session, playerId) : {},
+      module: !activity
+        ? {}
+        : session.status !== 'ended'
+          ? await activity.snapshot(this, session, playerId)
+          : ((await activity.finalSnapshot?.(this, session, playerId)) ?? {}),
       serverNow: this.now(),
     };
   }
