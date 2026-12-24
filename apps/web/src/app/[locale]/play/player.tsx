@@ -113,7 +113,13 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
   const t = useTranslations('play');
   const clock = useServerClock();
   const [hub] = useState(createEventHub);
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSessionState] = useState<Session | null>(null);
+  // A /state reply checks it on arrival: once the player left, it belongs to nobody.
+  const sessionNow = useRef<Session | null>(null);
+  const setSession = useCallback((next: Session | null) => {
+    sessionNow.current = next;
+    setSessionState(next);
+  }, []);
   const [screen, setScreenState] = useState<Screen>({ kind: 'join' });
   // The realtime listener reads the current screen without resubscribing.
   const screenNow = useRef<Screen>(screen);
@@ -124,7 +130,10 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
   const [score, setScore] = useState(0);
   const [lastNickname, setLastNickname] = useState('');
 
-  /** Loads the current state. False when the API could not answer for now (network, 429, 5xx). */
+  /**
+   * Loads the current state. False when the API could not answer for now (network, 429, 5xx).
+   * True, changing nothing, when the player left this session while it was loading.
+   */
   const resync = useCallback(
     async (s: Session): Promise<boolean> => {
       const res = await fetch(`${apiUrl}/state`, {
@@ -132,6 +141,7 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
         // A slow network can leave the request hanging: give up and let the caller retry.
         signal: AbortSignal.timeout(STATE_TIMEOUT_MS),
       }).catch(() => null);
+      if (sessionNow.current !== s) return true;
       if (!res) return false;
       if (!res.ok) {
         if (!shouldForgetSession(res.status)) return false;
@@ -141,6 +151,7 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
         return true;
       }
       const snap = (await res.json()) as Snapshot;
+      if (sessionNow.current !== s) return true;
       clock.sync(snap.serverNow);
       if (snap.player) setScore(snap.player.score);
       hub.reset();
@@ -149,7 +160,7 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
       else setScreen({ kind: 'running', snapshot: snap.module, key: Date.now() });
       return true;
     },
-    [apiUrl, clock, hub, setScreen],
+    [apiUrl, clock, hub, setScreen, setSession],
   );
 
   // Resume a previous session (same PIN, or no PIN in the link).
@@ -177,7 +188,7 @@ export function PlayerApp({ apiUrl, realtime, initialPin }: { apiUrl: string; re
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [initialPin, resync, setScreen]);
+  }, [initialPin, resync, setScreen, setSession]);
 
   const onEvent = useCallback(
     (event: LiveEvent) => {
