@@ -73,10 +73,11 @@ export function createRifaActivity(opts: { randomInt?: RandomInt } = {}): Activi
       if (round && !roundOver(round, now) && !stepDone(round, now)) return s;
       const next = drawStep(await bagOf(live, s), s.state, now, randomInt);
       if (!next) return s;
-      const updated = await live.transition(s, { state: applyStep(s.state, next) });
-      await publish(live, s.id, { type: 'rifa.step', round: next });
       const { winner } = newSteps(next, progressOf(round));
-      if (s.state.mode === 'qr' && winner) await live.addScore(s.id, winner.entryId, 1);
+      // A QR winner's point is saved with the win, before the event: a failed publish can't lose it.
+      const scores = s.state.mode === 'qr' && winner ? { [winner.entryId]: 1 } : undefined;
+      const updated = await live.transition(s, { state: applyStep(s.state, next) }, { scores });
+      await publish(live, s.id, { type: 'rifa.step', round: next });
       return updated;
     },
 

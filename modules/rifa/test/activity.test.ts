@@ -1,6 +1,6 @@
 import { useTestDb } from '@chacota/db/testing';
 import { channels, LiveError, LiveService, MemoryPublisher } from '@chacota/live';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEAD_MS, type BagEntry, type RifaState, type Round, type WinnersItem } from '../src/model';
 import { createRifaActivity } from '../src/server';
 import { revealOf, roundEndsAt } from '../src/timeline';
@@ -225,6 +225,19 @@ describe('Rifa activity', () => {
     expect(entry?.extra.won).toBe('1');
     expect(results.standings.find((e) => e.nickname !== entry?.nickname)?.extra.won).toBeNull();
     expect(results.details).toEqual({ winners: (await state(session.id)).winners });
+  });
+
+  it('QR mode: the winner keeps the point even if publishing the step fails', async () => {
+    const session = await qrRifa(0);
+    await live.join(session.pin, 'Ana');
+    await live.join(session.pin, 'Beto');
+    await live.advance(session.id);
+    vi.spyOn(publisher, 'publish').mockRejectedValueOnce(new Error('AppSync down'));
+    await expect(live.advance(session.id)).rejects.toThrow('AppSync down');
+    const [win] = (await state(session.id)).winners;
+    expect(win).toMatchObject({ kind: 'win', round: 1 });
+    const players = await live.listPlayers(session.id);
+    expect(players.find((p) => p.id === (win as { entryId: string }).entryId)!.score).toBe(1);
   });
 
   it('bag() also says the rounds, the winners and the choice, so a presenter screen can catch up', async () => {
