@@ -137,6 +137,21 @@ describe('applyBagReply', () => {
     expect(behind.winners).toBe(d.winners);
     expect(statusOf(behind.entries)).toMatchObject({ L1: 'out', L6: 'bag' });
   });
+
+  it('a reply at the same step brings a reset whose event this screen missed, and keeps one it saw', () => {
+    const won = applyHostEvent(empty, step(full));
+    const reset: WinnersItem[] = [...won.winners, { kind: 'reset' }];
+    const missedReset = applyBagReply(won, { entries: bag(), rounds: 1, round: full, winners: reset }, []);
+    expect(missedReset.winners).toEqual(reset);
+    expect(missedReset.round).toBe(won.round);
+    expect(statusOf(missedReset.entries).L0).toBe('bag');
+
+    // Read before a reset that arrived meanwhile.
+    const resetEvent: RifaEvent = { type: 'rifa.bag', reset: true };
+    const older = applyBagReply(applyHostEvent(won, resetEvent), { entries: won.entries, rounds: 1, round: full, winners: won.winners }, [resetEvent]);
+    expect(older.winners).toEqual(reset);
+    expect(statusOf(older.entries).L0).toBe('bag');
+  });
 });
 
 describe('visibleEntries (no spoilers)', () => {

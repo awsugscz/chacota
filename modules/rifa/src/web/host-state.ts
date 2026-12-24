@@ -91,12 +91,17 @@ export function applyHostEvent(d: HostData, e: RifaEvent): HostData {
  * it is, with its round and winners: the result stays hidden until its step, and the late event is
  * skipped as already applied. Replaying older events over it would undo the round's marks. A hand
  * change made right after the step heals on the next fetch.
+ * At the same step both have the same wins, so the reply's winners only add a reset whose event
+ * this screen missed; the resets that arrived meanwhile are replayed over them.
  */
 export function applyBagReply(d: HostData, reply: Pick<BagReply, 'entries' | 'rounds' | 'round' | 'winners'>, missed: RifaEvent[]): HostData {
   if (reply.round && isAhead(reply.round, progressOf(d.round))) {
     return { entries: reply.entries, winners: reply.winners, rounds: reply.rounds, round: reply.round };
   }
-  return { ...d, entries: missed.reduce(applyEntriesEvent, reply.entries) };
+  const entries = missed.reduce(applyEntriesEvent, reply.entries);
+  if (d.round && isAhead(d.round, progressOf(reply.round))) return { ...d, entries };
+  const winners = missed.reduce((w, e) => (e.type === 'rifa.bag' && e.reset ? withResetMark(w) : w), reply.winners);
+  return { ...d, entries, winners };
 }
 
 /**
